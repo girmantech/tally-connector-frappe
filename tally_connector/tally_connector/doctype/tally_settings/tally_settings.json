@@ -1,0 +1,114 @@
+{
+ "actions": [],
+ "creation": "2026-08-18 08:40:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "connection_mode",
+  "column_break_status",
+  "test_connection",
+  "connection_status",
+  "connection_section",
+  "host",
+  "port",
+  "column_break_company",
+  "tally_company"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "default": "Direct Push",
+   "description": "Direct Push posts from this server to host:port. Agent Pull only writes Pending Sync Log rows.",
+   "fieldname": "connection_mode",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Connection Mode",
+   "options": "Direct Push\nAgent Pull",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "test_connection",
+   "fieldtype": "Button",
+   "label": "Test Connection"
+  },
+  {
+   "fieldname": "connection_status",
+   "fieldtype": "Small Text",
+   "label": "Connection Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connection_section",
+   "fieldtype": "Section Break",
+   "label": "Tally Server"
+  },
+  {
+   "default": "192.168.1.3",
+   "description": "Windows host IP from WSL. Use localhost only if bench runs on the same OS as Tally.",
+   "fieldname": "host",
+   "fieldtype": "Data",
+   "label": "Host",
+   "mandatory_depends_on": "eval:doc.enabled && doc.connection_mode=='Direct Push'"
+  },
+  {
+   "default": "9000",
+   "fieldname": "port",
+   "fieldtype": "Int",
+   "label": "Port",
+   "mandatory_depends_on": "eval:doc.enabled && doc.connection_mode=='Direct Push'"
+  },
+  {
+   "fieldname": "column_break_company",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Exact company name as shown in the Tally title bar (SVCURRENTCOMPANY).",
+   "fieldname": "tally_company",
+   "fieldtype": "Data",
+   "label": "Tally Company Name",
+   "mandatory_depends_on": "eval:doc.enabled"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-08-18 08:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tally Connector",
+ "name": "Tally Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

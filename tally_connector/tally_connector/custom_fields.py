@@ -1,0 +1,90 @@
+# Copyright (c) 2026, GirmanTech and contributors
+# For license information, please see license.txt
+
+CUSTOM_FIELDS = {
+	"Payment Entry": [
+		{
+			"fieldname": "tally_sync_section",
+			"label": "Tally Sync",
+			"fieldtype": "Section Break",
+			"insert_after": "remarks",
+			"collapsible": 1,
+			"module": "Tally Connector",
+		},
+		{
+			"fieldname": "tally_sync_status",
+			"label": "Tally Sync Status",
+			"fieldtype": "Select",
+			"options": "\nPending\nSynced\nFailed",
+			"insert_after": "tally_sync_section",
+			"read_only": 1,
+			"allow_on_submit": 1,
+			"no_copy": 1,
+			"in_list_view": 1,
+			"in_standard_filter": 1,
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+		{
+			"fieldname": "tally_guid",
+			"label": "Tally GUID",
+			"fieldtype": "Data",
+			"insert_after": "tally_sync_status",
+			"read_only": 1,
+			"allow_on_submit": 1,
+			"no_copy": 1,
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+		{
+			"fieldname": "tally_column_break",
+			"fieldtype": "Column Break",
+			"insert_after": "tally_guid",
+			"module": "Tally Connector",
+		},
+		{
+			"fieldname": "tally_last_error",
+			"label": "Tally Last Error",
+			"fieldtype": "Small Text",
+			"insert_after": "tally_column_break",
+			"read_only": 1,
+			"allow_on_submit": 1,
+			"no_copy": 1,
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+	],
+	"Supplier": [
+		{
+			"fieldname": "tally_ledger_name",
+			"label": "Tally Ledger Name",
+			"fieldtype": "Data",
+			"insert_after": "supplier_name",
+			"description": "Override if the Tally ledger name differs from the Supplier name.",
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+	],
+	"Customer": [
+		{
+			"fieldname": "tally_ledger_name",
+			"label": "Tally Ledger Name",
+			"fieldtype": "Data",
+			"insert_after": "customer_name",
+			"description": "Override if the Tally ledger name differs from the Customer name.",
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+	],
+	"Account": [
+		{
+			"fieldname": "tally_ledger_name",
+			"label": "Tally Ledger Name",
+			"fieldtype": "Data",
+			"insert_after": "account_name",
+			"description": "Override if the Tally ledger name differs from Account Name (e.g. Cash).",
+			"translatable": 0,
+			"module": "Tally Connector",
+		},
+	],
+}

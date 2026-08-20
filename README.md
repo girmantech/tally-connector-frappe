@@ -1,12 +1,7 @@
 ### Tally Connector
 
-Configurable ERPNext ↔ TallyPrime connector (company product).
+Configurable ERPNext ↔ TallyPrime connector.
 
-### Documentation
-
-- **[Connection PoC Guide](docs/CONNECTION_POC_GUIDE.md)** — step-by-step Tally gateway test (curl, scripts, first voucher sync)
-- **[Development Plan](docs/DEVELOPMENT_PLAN.md)** — what is proven, what to build next, milestones A–F
-- PoC assets: `docs/poc_assets/` (XML samples, PowerShell, bash, Python)
 
 ### Installation
 

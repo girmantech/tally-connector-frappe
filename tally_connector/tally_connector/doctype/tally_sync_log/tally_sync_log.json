@@ -8,10 +8,14 @@
   "reference_doctype",
   "reference_name",
   "direction",
+  "remote_id",
   "column_break_status",
   "status",
   "tally_guid",
   "synced_on",
+  "attempts",
+  "last_attempt_on",
+  "next_retry_on",
   "section_error",
   "error_message",
   "section_payload",
@@ -50,6 +54,13 @@
    "reqd": 1
   },
   {
+   "fieldname": "remote_id",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Remote ID",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_status",
    "fieldtype": "Column Break"
   },
@@ -60,7 +71,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Pending\nSynced\nFailed",
+   "options": "Pending\nIn Progress\nSynced\nFailed",
    "reqd": 1
   },
   {
@@ -74,6 +85,25 @@
    "fieldname": "synced_on",
    "fieldtype": "Datetime",
    "label": "Synced On",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_attempt_on",
+   "fieldtype": "Datetime",
+   "label": "Last Attempt On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_retry_on",
+   "fieldtype": "Datetime",
+   "label": "Next Retry On",
    "read_only": 1
   },
   {
@@ -126,7 +156,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-18 08:40:00.000000",
+ "modified": "2026-08-24 05:30:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Sync Log",
@@ -172,6 +202,10 @@
   {
    "color": "Blue",
    "title": "Pending"
+  },
+  {
+   "color": "Orange",
+   "title": "In Progress"
   },
   {
    "color": "Green",

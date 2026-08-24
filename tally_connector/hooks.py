@@ -142,29 +142,27 @@ after_migrate = "tally_connector.install.after_migrate"
 doc_events = {
 	"Payment Entry": {
 		"on_submit": "tally_connector.tally_connector.sync.payment_entry.on_submit",
+		"on_cancel": "tally_connector.tally_connector.sync.payment_entry.on_cancel",
 	}
 }
 
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
-# 	"all": [
-# 		"tally_connector.tasks.all"
-# 	],
-# 	"daily": [
-# 		"tally_connector.tasks.daily"
-# 	],
-# 	"hourly": [
-# 		"tally_connector.tasks.hourly"
-# 	],
-# 	"weekly": [
-# 		"tally_connector.tasks.weekly"
-# 	],
-# 	"monthly": [
-# 		"tally_connector.tasks.monthly"
-# 	],
-# }
+scheduler_events = {
+	"cron": {
+		# Every 5 minutes — retry due Pending Sync Logs
+		"*/5 * * * *": [
+			"tally_connector.tally_connector.tasks.retry_due_sync_logs",
+		],
+	},
+	"hourly": [
+		"tally_connector.tally_connector.tasks.check_tunnel_health",
+	],
+	"daily": [
+		"tally_connector.tally_connector.tasks.purge_synced_xml",
+	],
+}
 
 # Testing
 # -------

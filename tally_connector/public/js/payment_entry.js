@@ -18,14 +18,14 @@ frappe.ui.form.on("Payment Entry", {
 					method: "tally_connector.tally_connector.api.sync_payment_entry",
 					args: { name: frm.doc.name },
 					freeze: true,
-					freeze_message: __("Syncing to Tally..."),
+					freeze_message: __("Queueing Tally sync..."),
 					callback(r) {
 						frm.reload_doc();
 						if (r.message && r.message.message) {
 							frappe.show_alert(
 								{
 									message: r.message.message,
-									indicator: r.message.ok ? "green" : "red",
+									indicator: r.message.ok ? "blue" : "red",
 								},
 								6
 							);

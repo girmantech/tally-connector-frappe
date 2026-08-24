@@ -5,15 +5,26 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
-  "connection_mode",
   "column_break_status",
   "test_connection",
   "connection_status",
+  "last_successful_push_on",
   "connection_section",
-  "host",
-  "port",
+  "tally_base_url",
+  "request_timeout_sec",
   "column_break_company",
-  "tally_company"
+  "tally_company",
+  "xml_retention_days",
+  "tunnel_auth_section",
+  "tunnel_auth_header_name",
+  "tunnel_auth_header_value",
+  "column_break_auth_2",
+  "tunnel_auth_header_name_2",
+  "tunnel_auth_header_value_2",
+  "legacy_section",
+  "connection_mode",
+  "host",
+  "port"
  ],
  "fields": [
   {
@@ -21,16 +32,6 @@
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled"
-  },
-  {
-   "default": "Direct Push",
-   "description": "Direct Push posts from this server to host:port. Agent Pull only writes Pending Sync Log rows.",
-   "fieldname": "connection_mode",
-   "fieldtype": "Select",
-   "in_list_view": 1,
-   "label": "Connection Mode",
-   "options": "Direct Push\nAgent Pull",
-   "reqd": 1
   },
   {
    "fieldname": "column_break_status",
@@ -48,24 +49,29 @@
    "read_only": 1
   },
   {
+   "fieldname": "last_successful_push_on",
+   "fieldtype": "Datetime",
+   "label": "Last Successful Push On",
+   "read_only": 1
+  },
+  {
    "fieldname": "connection_section",
    "fieldtype": "Section Break",
-   "label": "Tally Server"
+   "label": "Tally Gateway"
   },
   {
-   "default": "192.168.1.3",
-   "description": "Windows host IP from WSL. Use localhost only if bench runs on the same OS as Tally.",
-   "fieldname": "host",
+   "description": "Full base URL. LAN example: http://192.168.1.10:9000. Tunnel: https://acme.ngrok-free.app (no path).",
+   "fieldname": "tally_base_url",
    "fieldtype": "Data",
-   "label": "Host",
-   "mandatory_depends_on": "eval:doc.enabled && doc.connection_mode=='Direct Push'"
+   "label": "Tally Base URL",
+   "mandatory_depends_on": "eval:doc.enabled"
   },
   {
-   "default": "9000",
-   "fieldname": "port",
+   "default": "45",
+   "description": "Seconds. Use 45–60 for tunnels; 15–30 is enough on LAN.",
+   "fieldname": "request_timeout_sec",
    "fieldtype": "Int",
-   "label": "Port",
-   "mandatory_depends_on": "eval:doc.enabled && doc.connection_mode=='Direct Push'"
+   "label": "Request Timeout (sec)"
   },
   {
    "fieldname": "column_break_company",
@@ -77,12 +83,78 @@
    "fieldtype": "Data",
    "label": "Tally Company Name",
    "mandatory_depends_on": "eval:doc.enabled"
+  },
+  {
+   "default": "30",
+   "description": "Days to keep request/response XML on Synced Sync Log rows. Failed rows keep XML longer.",
+   "fieldname": "xml_retention_days",
+   "fieldtype": "Int",
+   "label": "XML Retention Days (Synced)"
+  },
+  {
+   "fieldname": "tunnel_auth_section",
+   "fieldtype": "Section Break",
+   "label": "Tunnel Edge Auth"
+  },
+  {
+   "description": "e.g. Authorization or CF-Access-Client-Id",
+   "fieldname": "tunnel_auth_header_name",
+   "fieldtype": "Data",
+   "label": "Auth Header Name"
+  },
+  {
+   "fieldname": "tunnel_auth_header_value",
+   "fieldtype": "Password",
+   "label": "Auth Header Value"
+  },
+  {
+   "fieldname": "column_break_auth_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Optional second header (e.g. CF-Access-Client-Secret or ngrok-skip-browser-warning)",
+   "fieldname": "tunnel_auth_header_name_2",
+   "fieldtype": "Data",
+   "label": "Auth Header Name 2"
+  },
+  {
+   "fieldname": "tunnel_auth_header_value_2",
+   "fieldtype": "Password",
+   "label": "Auth Header Value 2"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "legacy_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Legacy (hidden)"
+  },
+  {
+   "default": "Direct Push",
+   "description": "Product path is Direct Push (LAN or tunnel). Agent Pull APIs remain parked.",
+   "fieldname": "connection_mode",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Connection Mode",
+   "options": "Direct Push\nAgent Pull"
+  },
+  {
+   "fieldname": "host",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Host (legacy)"
+  },
+  {
+   "fieldname": "port",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Port (legacy)"
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-08-18 08:40:00.000000",
+ "modified": "2026-08-24 05:30:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

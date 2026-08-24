@@ -10,11 +10,12 @@ from frappe.utils import flt
 from tally_connector.tally_connector.sync.outbox import (
 	MappingError,
 	already_synced,
+	enqueue_process_sync_log,
+	flag_cancelled_payment_entry,
 	get_or_create_log,
 	get_settings,
 	is_connector_enabled,
 	mark_failed,
-	process_direct_push,
 	set_source_fields,
 )
 from tally_connector.tally_connector.xml_builder import build_payment_voucher_xml, make_remote_id
@@ -29,8 +30,17 @@ def on_submit(doc, method=None):
 		frappe.log_error(title="Tally Connector: Payment Entry submit failed")
 
 
+def on_cancel(doc, method=None):
+	if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
+		return
+	try:
+		flag_cancelled_payment_entry(doc.name)
+	except Exception:
+		frappe.log_error(title="Tally Connector: Payment Entry cancel flag failed")
+
+
 def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
-	"""Create/reuse outbox row and Direct-Push it when Settings say so."""
+	"""Create/reuse outbox row and enqueue Direct Push (LAN or tunnel)."""
 	pe = frappe.get_doc("Payment Entry", name)
 	settings = get_settings()
 
@@ -68,7 +78,7 @@ def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
 			payload={"payment_entry": pe.name, "error": error},
 			request_xml="",
 		)
-		mark_failed(log_name, error)
+		mark_failed(log_name, error, notify=True)
 		if trigger == "manual":
 			frappe.throw(error)
 		frappe.msgprint(
@@ -87,35 +97,20 @@ def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
 	set_source_fields("Payment Entry", pe.name, "Pending")
 	frappe.db.commit()
 
-	if settings.connection_mode != "Direct Push":
-		msg = _("Queued for Agent Pull. Sync Log {0} is Pending.").format(log_name)
-		if trigger == "manual":
-			frappe.msgprint(msg, alert=True)
-		return {"ok": True, "status": "Pending", "log_name": log_name, "message": msg}
+	enqueue_process_sync_log(log_name)
+	msg = _("Queued for Tally sync. Sync Log {0} is Pending.").format(log_name)
+	if trigger == "manual":
+		frappe.msgprint(msg, indicator="blue", alert=True)
+	elif trigger == "submit":
+		frappe.msgprint(msg, indicator="blue", alert=True)
 
-	result = process_direct_push(log_name)
-	if result.ok:
-		msg = _("Synced to Tally. GUID: {0}").format(result.guid)
-		frappe.msgprint(msg, indicator="green", alert=True)
-		return {
-			"ok": True,
-			"status": "Synced",
-			"tally_guid": result.guid,
-			"log_name": log_name,
-			"message": msg,
-		}
-
-	mark_failed(log_name, result.error, response_xml=result.raw)
-	msg = _("Tally sync failed: {0}").format(result.error)
-	if trigger == "submit":
-		frappe.msgprint(
-			_("Payment Entry submitted, but Tally sync failed: {0}").format(result.error),
-			indicator="orange",
-			alert=True,
-		)
-	else:
-		frappe.throw(msg)
-	return {"ok": False, "status": "Failed", "error": result.error, "log_name": log_name}
+	return {
+		"ok": True,
+		"status": "Pending",
+		"log_name": log_name,
+		"message": msg,
+		"queued": True,
+	}
 
 
 def build_payment_payload(pe, settings) -> dict:

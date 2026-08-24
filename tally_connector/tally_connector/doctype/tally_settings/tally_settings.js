@@ -2,12 +2,18 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on("Tally Settings", {
+	refresh(frm) {
+		// Agent Pull is parked — product path is Direct Push (LAN or tunnel).
+		frm.set_value("connection_mode", "Direct Push");
+		frm.set_df_property("connection_mode", "hidden", 1);
+		frm.set_df_property("host", "hidden", 1);
+		frm.set_df_property("port", "hidden", 1);
+	},
 	test_connection(frm) {
 		frappe.call({
 			method: "tally_connector.tally_connector.api.test_connection",
 			args: {
-				host: frm.doc.host,
-				port: frm.doc.port,
+				tally_base_url: frm.doc.tally_base_url,
 				tally_company: frm.doc.tally_company,
 			},
 			freeze: true,

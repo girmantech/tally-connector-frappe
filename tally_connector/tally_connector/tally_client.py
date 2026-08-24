@@ -46,6 +46,60 @@ def normalize_base_url(base_url: str) -> str:
 	return url.rstrip("/")
 
 
+def is_ngrok_offline_body(body: str) -> bool:
+	"""True when ngrok (or similar) returns an offline / agent-down HTML page."""
+	raw = (body or "").lower()
+	if not raw:
+		return False
+	markers = (
+		"err_ngrok_3200",
+		"err_ngrok_",
+		"is offline",
+		"endpoint is offline",
+		"tunnel not found",
+		"ngrok.com/static/js/error.js",
+		'meta name="author" content="ngrok"',
+	)
+	return any(m in raw for m in markers)
+
+
+def classify_gateway_html(body: str, http_status: int | None = None) -> TallyResponse | None:
+	"""
+	If response is gateway HTML (not Tally XML), return a classified failure.
+	Ngrok offline → transient. Browser interstitial → permanent.
+	"""
+	raw = body or ""
+	raw_l = raw.lower()
+	if "<html" not in raw_l:
+		return None
+	if "<envelope" in raw_l or "<created>" in raw_l or "<importresult>" in raw_l:
+		return None
+
+	if is_ngrok_offline_body(raw):
+		return TallyResponse(
+			ok=False,
+			raw=raw,
+			error=(
+				f"Tunnel endpoint is offline (HTTP {http_status or '?'}). "
+				"Start ngrok / cloudflared and keep it running; sync will retry."
+			),
+			http_status=http_status,
+			error_kind=ERROR_TRANSIENT,
+		)
+
+	return TallyResponse(
+		ok=False,
+		raw=raw,
+		error=(
+			"Gateway returned HTML instead of Tally XML "
+			"(browser warning interstitial?). "
+			"Set ngrok-skip-browser-warning or use a paid reserved domain."
+		),
+		http_status=http_status,
+		error_kind=ERROR_PERMANENT,
+	)
+
+
 def build_auth_headers_from_settings(settings) -> dict[str, str]:
 	"""Build extra request headers from Tally Settings. Never log values."""
 	headers: dict[str, str] = {}
@@ -146,30 +200,22 @@ class TallyClient:
 					http_status=status,
 					error_kind=ERROR_TRANSIENT,
 				)
+
+			# Tunnel offline / gateway HTML (e.g. ngrok ERR_NGROK_3200 returns HTTP 404)
+			gateway = classify_gateway_html(self.last_response_xml, status)
+			if gateway:
+				return gateway
+
 			if status != 200:
 				# Other 4xx → treat as config / permanent
-				kind = ERROR_AUTH if status in (401, 403) else ERROR_PERMANENT
 				return TallyResponse(
 					ok=False,
 					raw=self.last_response_xml,
 					error=f"HTTP {status} from Tally at {self.endpoint}",
 					http_status=status,
-					error_kind=kind,
-				)
-			# HTML interstitial (e.g. ngrok free warning) is not a Tally response
-			raw_l = self.last_response_xml.lower()
-			if "<html" in raw_l and "<envelope" not in raw_l and "<created>" not in raw_l:
-				return TallyResponse(
-					ok=False,
-					raw=self.last_response_xml,
-					error=(
-						"Gateway returned HTML instead of Tally XML "
-						"(browser warning interstitial?). "
-						"Set ngrok-skip-browser-warning or use a paid reserved domain."
-					),
-					http_status=status,
 					error_kind=ERROR_PERMANENT,
 				)
+
 			result = parse_tally_response(self.last_response_xml)
 			result.http_status = status
 			if not result.ok and not result.error_kind:

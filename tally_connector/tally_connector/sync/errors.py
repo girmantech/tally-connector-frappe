@@ -33,8 +33,9 @@ def classify_failure(result: TallyResponse) -> str:
 		return ERROR_TRANSIENT
 
 	err = (result.error or "").lower()
+	raw = (result.raw or "").lower()
 	if any(
-		token in err
+		token in err or token in raw
 		for token in (
 			"timeout",
 			"timed out",
@@ -45,8 +46,16 @@ def classify_failure(result: TallyResponse) -> str:
 			"502",
 			"503",
 			"504",
+			"offline",
+			"err_ngrok",
+			"tunnel endpoint is offline",
+			"will retry",
 		)
 	):
+		return ERROR_TRANSIENT
+
+	# ngrok free offline page is often HTTP 404 + HTML
+	if result.http_status == 404 and ("ngrok" in raw or "offline" in err):
 		return ERROR_TRANSIENT
 
 	if "401" in err or "403" in err or "tunnel auth" in err or "check tunnel auth" in err:

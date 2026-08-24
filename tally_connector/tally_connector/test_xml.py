@@ -147,6 +147,27 @@ class TestTallyClientHeaders(unittest.TestCase):
 		self.assertEqual(result.error_kind, ERROR_TRANSIENT)
 
 	@patch("tally_connector.tally_connector.tally_client.requests.post")
+	def test_ngrok_offline_404_is_transient(self, mock_post):
+		"""When agent is stopped, ngrok edge returns 404 HTML (ERR_NGROK_3200)."""
+		mock_resp = MagicMock()
+		mock_resp.status_code = 404
+		mock_resp.text = """<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta name="author" content="ngrok">
+    <noscript>The endpoint acme.ngrok-free.dev is offline. (ERR_NGROK_3200)</noscript>
+  </head>
+  <body>The endpoint is offline.</body>
+</html>"""
+		mock_post.return_value = mock_resp
+		client = TallyClient(base_url="https://acme.ngrok-free.dev")
+		result = client.post_xml("<ENVELOPE/>")
+		self.assertFalse(result.ok)
+		self.assertEqual(result.error_kind, ERROR_TRANSIENT)
+		self.assertEqual(result.http_status, 404)
+		self.assertIn("offline", result.error.lower())
+
+	@patch("tally_connector.tally_connector.tally_client.requests.post")
 	def test_success_lastvchid(self, mock_post):
 		mock_resp = MagicMock()
 		mock_resp.status_code = 200
@@ -176,6 +197,16 @@ class TestErrorClassification(unittest.TestCase):
 	def test_permanent_lineerror(self):
 		r = TallyResponse(ok=False, raw="", error="Could not find ledger", error_kind=ERROR_PERMANENT)
 		self.assertEqual(classify_failure(r), ERROR_PERMANENT)
+
+	def test_ngrok_offline_message_is_transient(self):
+		r = TallyResponse(
+			ok=False,
+			raw="ERR_NGROK_3200 offline",
+			error="Tunnel endpoint is offline (HTTP 404). Start ngrok",
+			http_status=404,
+			error_kind=ERROR_TRANSIENT,
+		)
+		self.assertEqual(classify_failure(r), ERROR_TRANSIENT)
 
 	def test_backoff_schedule(self):
 		self.assertEqual(RETRY_BACKOFF_MINUTES[0], 1)

@@ -43,7 +43,11 @@ required_apps = ["erpnext"]
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-doctype_js = {"Payment Entry": "public/js/payment_entry.js"}
+doctype_js = {
+	"Payment Entry": "public/js/payment_entry.js",
+	"Customer": "public/js/party.js",
+	"Supplier": "public/js/party.js",
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -141,9 +145,16 @@ after_migrate = "tally_connector.install.after_migrate"
 
 doc_events = {
 	"Payment Entry": {
+		"after_insert": "tally_connector.tally_connector.sync.payment_entry.on_insert",
 		"on_submit": "tally_connector.tally_connector.sync.payment_entry.on_submit",
 		"on_cancel": "tally_connector.tally_connector.sync.payment_entry.on_cancel",
-	}
+	},
+	"Customer": {
+		"after_insert": "tally_connector.tally_connector.sync.masters.on_insert",
+	},
+	"Supplier": {
+		"after_insert": "tally_connector.tally_connector.sync.masters.on_insert",
+	},
 }
 
 # Scheduled Tasks

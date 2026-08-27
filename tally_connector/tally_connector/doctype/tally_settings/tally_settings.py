@@ -78,6 +78,11 @@ class TallySettings(Document):
 		if not self.xml_retention_days or self.xml_retention_days < 1:
 			self.xml_retention_days = 30
 
+		if not (self.tally_supplier_parent or "").strip():
+			self.tally_supplier_parent = "Sundry Creditors"
+		if not (self.tally_customer_parent or "").strip():
+			self.tally_customer_parent = "Sundry Debtors"
+
 		# Edge auth required for non-private HTTPS targets.
 		if scheme == "https" and not _is_private_hostname(hostname):
 			has_auth = bool(

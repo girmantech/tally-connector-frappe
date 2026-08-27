@@ -11,6 +11,7 @@
   "remote_id",
   "column_break_status",
   "status",
+  "last_result",
   "tally_guid",
   "synced_on",
   "attempts",
@@ -73,6 +74,13 @@
    "label": "Status",
    "options": "Pending\nIn Progress\nSynced\nFailed",
    "reqd": 1
+  },
+  {
+   "description": "Outcome of the last successful push. Failures go in Error Message, not here.",
+   "fieldname": "last_result",
+   "fieldtype": "Small Text",
+   "label": "Last Result",
+   "read_only": 1
   },
   {
    "fieldname": "tally_guid",

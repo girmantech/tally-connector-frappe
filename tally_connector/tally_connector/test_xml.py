@@ -20,7 +20,12 @@ from tally_connector.tally_connector.tally_client import (
 	normalize_base_url,
 	parse_tally_response,
 )
-from tally_connector.tally_connector.xml_builder import build_payment_voucher_xml, make_remote_id, tally_date, xml_text
+from tally_connector.tally_connector.xml_builder import (
+	build_payment_voucher_xml,
+	make_remote_id,
+	tally_date,
+	xml_text,
+)
 
 
 class TestXmlBuilder(unittest.TestCase):
@@ -63,6 +68,34 @@ class TestXmlBuilder(unittest.TestCase):
 		)
 		self.assertIn(f'REMOTEID="{remote_id}"', xml)
 
+	def test_ledger_xml_supplier_shape(self):
+		from tally_connector.tally_connector.xml_builder import build_ledger_create_xml, make_ledger_remote_id
+
+		remote_id = make_ledger_remote_id("POC Test Company", "Supplier", "SUP-0001")
+		xml = build_ledger_create_xml(
+			company="POC Test Company",
+			ledger_name="Acme Supplies",
+			parent="Sundry Creditors",
+			remote_id=remote_id,
+		)
+		self.assertIn("<REPORTNAME>All Masters</REPORTNAME>", xml)
+		self.assertIn("<SVCURRENTCOMPANY>POC Test Company</SVCURRENTCOMPANY>", xml)
+		self.assertIn("<NAME>Acme Supplies</NAME>", xml)
+		self.assertIn("<PARENT>Sundry Creditors</PARENT>", xml)
+		self.assertIn(f'REMOTEID="{remote_id}"', xml)
+		self.assertIn('Action="Create"', xml)
+
+	def test_ledger_xml_customer_parent(self):
+		from tally_connector.tally_connector.xml_builder import build_ledger_create_xml
+
+		xml = build_ledger_create_xml(
+			company="POC Test Company",
+			ledger_name="Buyer Co",
+			parent="Sundry Debtors",
+		)
+		self.assertIn("<PARENT>Sundry Debtors</PARENT>", xml)
+		self.assertNotIn("REMOTEID=", xml)
+
 
 class TestParseTallyResponse(unittest.TestCase):
 	def test_parse_created_response(self):
@@ -84,6 +117,16 @@ class TestParseTallyResponse(unittest.TestCase):
 		self.assertTrue(result.ok)
 		self.assertEqual(result.guid, "7")
 		self.assertEqual(result.altered, 1)
+
+	def test_parse_ledger_created_with_lastmasterid(self):
+		raw = """<ENVELOPE><BODY><DATA><IMPORTRESULT>
+			<CREATED>1</CREATED><ALTERED>0</ALTERED><ERRORS>0</ERRORS>
+			<LASTMASTERID>42</LASTMASTERID>
+		</IMPORTRESULT></DATA></BODY></ENVELOPE>"""
+		result = parse_tally_response(raw)
+		self.assertTrue(result.ok)
+		self.assertEqual(result.guid, "42")
+		self.assertEqual(result.created, 1)
 
 	def test_parse_lineerror(self):
 		raw = """<ENVELOPE><BODY>

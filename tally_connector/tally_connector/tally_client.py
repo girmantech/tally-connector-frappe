@@ -10,10 +10,13 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import requests
+from lxml import etree
 
 from tally_connector.tally_connector.xml_builder import build_current_company_xml
 
-GUID_TAGS = ("LASTVCHID", "LASTVOUCHERID", "LASTMASTERID", "GUID", "MASTERID")
+# Preference order, not document order: LASTVCHID is the voucher id for a single-voucher
+# import and LASTMASTERID the equivalent for a master.
+GUID_TAGS = ("LASTVCHID", "LASTVOUCHERID", "LASTMASTERID", "MASTERID", "GUID")
 
 # Error kinds for Sync Log classification
 ERROR_TRANSIENT = "transient"
@@ -164,23 +167,34 @@ class TallyClient:
 
 	def post_xml(self, xml: str, timeout: int | None = None) -> TallyResponse:
 		self.last_request_xml = xml or ""
-		if not self.endpoint:
-			return TallyResponse(
-				ok=False,
-				raw="",
-				error="Tally Base URL is not configured",
-				error_kind=ERROR_PERMANENT,
-			)
+		try:
+			validate_gateway_url(self.endpoint)
+		except ValueError as exc:
+			return TallyResponse(ok=False, raw="", error=str(exc), error_kind=ERROR_PERMANENT)
 		try:
 			response = requests.post(
 				self.endpoint,
 				data=self.last_request_xml.encode("utf-8"),
 				headers=self._request_headers(),
 				timeout=timeout if timeout is not None else self.timeout,
-				allow_redirects=True,
+				# Never follow redirects: requests strips Authorization across hosts but
+				# not custom headers, so a redirect would leak tunnel auth secrets.
+				allow_redirects=False,
 			)
 			self.last_response_xml = response.text or ""
 			status = response.status_code
+			if 300 <= status < 400:
+				return TallyResponse(
+					ok=False,
+					raw=self.last_response_xml,
+					error=(
+						f"Gateway at {self.endpoint} redirected (HTTP {status}). "
+						"Point Tally Base URL at the final URL; redirects are refused "
+						"so auth headers cannot leak to another host."
+					),
+					http_status=status,
+					error_kind=ERROR_PERMANENT,
+				)
 			if status in (401, 403):
 				return TallyResponse(
 					ok=False,
@@ -279,13 +293,51 @@ class TallyClient:
 		return result
 
 
+def _parse_xml(raw: str):
+	"""
+	Parse a Tally response into an lxml tree, or None.
+
+	Tally emits technically-invalid XML often enough (stray control characters, unescaped
+	ampersands in narrations) that the recovering parser is required rather than optional.
+	"""
+	if not raw or not raw.strip():
+		return None
+	parser = etree.XMLParser(recover=True, resolve_entities=False, no_network=True, huge_tree=False)
+	try:
+		return etree.fromstring(raw.encode("utf-8", errors="replace"), parser=parser)
+	except etree.XMLSyntaxError:
+		return None
+
+
+def _localname(element) -> str:
+	tag = element.tag
+	if not isinstance(tag, str):
+		# Comments and processing instructions carry a callable tag.
+		return ""
+	return tag.rsplit("}", 1)[-1]
+
+
+def _find_all(root, tag: str) -> list:
+	if root is None:
+		return []
+	want = tag.strip().upper()
+	return [el for el in root.iter() if _localname(el).upper() == want]
+
+
+def _text_of(element) -> str:
+	if element is None:
+		return ""
+	return "".join(element.itertext()).strip()
+
+
+def _tag_text(root, tag: str) -> str:
+	found = _find_all(root, tag)
+	return _text_of(found[0]) if found else ""
+
+
 def extract_tag(xml: str, tag: str) -> str:
-	if not xml:
-		return ""
-	match = re.search(rf"<{tag}[^>]*>(.*?)</{tag}>", xml, flags=re.IGNORECASE | re.DOTALL)
-	if not match:
-		return ""
-	return re.sub(r"<[^>]+>", "", match.group(1)).strip()
+	"""First matching element's text content, namespace- and case-insensitive."""
+	return _tag_text(_parse_xml(xml), tag)
 
 
 def _as_int(value: str) -> int:
@@ -298,34 +350,56 @@ def _as_int(value: str) -> int:
 		return 0
 
 
+def _extract_guid(root) -> str:
+	"""
+	Tally's id for what we just imported.
+
+	Scoped to IMPORTRESULT when present so an id belonging to some other part of the
+	envelope cannot be recorded as this voucher's permanent identity, and ordered by
+	preference rather than by position in the document.
+	"""
+	scopes = _find_all(root, "IMPORTRESULT") or ([root] if root is not None else [])
+	for tag in GUID_TAGS:
+		for scope in scopes:
+			value = _tag_text(scope, tag)
+			if value:
+				return value
+	return ""
+
+
 def parse_tally_response(xml: str) -> TallyResponse:
 	raw = xml or ""
 	if not raw.strip():
 		return TallyResponse(ok=False, raw=raw, error="Empty response from Tally", error_kind=ERROR_PERMANENT)
 
-	lineerror = extract_tag(raw, "LINEERROR")
-	created = _as_int(extract_tag(raw, "CREATED"))
-	altered = _as_int(extract_tag(raw, "ALTERED"))
-	errors = _as_int(extract_tag(raw, "ERRORS"))
-	exceptions = _as_int(extract_tag(raw, "EXCEPTIONS"))
+	root = _parse_xml(raw)
+	if root is None:
+		return TallyResponse(
+			ok=False,
+			raw=raw,
+			error=raw[:500] or "Unrecognised Tally response",
+			error_kind=ERROR_PERMANENT,
+		)
 
-	guid = ""
-	for tag in GUID_TAGS:
-		guid = extract_tag(raw, tag)
-		if guid:
-			break
+	# Every LINEERROR, not just the first: Tally reports one per rejected line and the
+	# later ones are often the actionable ones.
+	line_errors = [text for text in (_text_of(el) for el in _find_all(root, "LINEERROR")) if text]
+	created = _as_int(_tag_text(root, "CREATED"))
+	altered = _as_int(_tag_text(root, "ALTERED"))
+	errors = _as_int(_tag_text(root, "ERRORS"))
+	exceptions = _as_int(_tag_text(root, "EXCEPTIONS"))
+	company = _tag_text(root, "CURRENTCOMPANY")
+	guid = _extract_guid(root)
 
-	error_parts = []
-	if lineerror:
-		error_parts.append(lineerror)
+	error_parts = list(dict.fromkeys(line_errors))
 	if errors:
 		error_parts.append(f"ERRORS={errors}")
 	if exceptions:
 		error_parts.append(f"EXCEPTIONS={exceptions}")
 
-	is_import = "<CREATED>" in raw.upper() or "<IMPORTRESULT>" in raw.upper()
+	is_import = bool(_find_all(root, "IMPORTRESULT") or _find_all(root, "CREATED"))
 	if is_import:
-		ok = (created > 0 or altered > 0) and errors == 0 and exceptions == 0 and not lineerror
+		ok = (created > 0 or altered > 0) and errors == 0 and exceptions == 0 and not line_errors
 		error = "; ".join(error_parts)
 		if not ok and not error:
 			error = "Tally did not create the voucher (CREATED=0)"
@@ -337,18 +411,13 @@ def parse_tally_response(xml: str) -> TallyResponse:
 			created=created,
 			altered=altered,
 			errors=errors,
-			company=extract_tag(raw, "CURRENTCOMPANY"),
+			company=company,
 			error_kind="" if ok else ERROR_PERMANENT,
 		)
 
 	# Export / test-connection style response
-	if "<ENVELOPE" in raw.upper() or "TALLY" in raw.upper():
-		return TallyResponse(
-			ok=True,
-			raw=raw,
-			guid=guid,
-			company=extract_tag(raw, "CURRENTCOMPANY"),
-		)
+	if _localname(root).upper() == "ENVELOPE" or "TALLY" in raw.upper():
+		return TallyResponse(ok=True, raw=raw, guid=guid, company=company)
 
 	return TallyResponse(
 		ok=False,
@@ -371,6 +440,37 @@ def is_private_hostname(hostname: str) -> bool:
 		if len(parts) >= 2 and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
 			return True
 	return False
+
+
+def is_link_local_hostname(hostname: str) -> bool:
+	"""169.254.0.0/16 hosts cloud instance-metadata services — never a Tally gateway."""
+	host = (hostname or "").strip().lower().rstrip(".")
+	return host.startswith("169.254.") or host == "fe80::" or host.startswith("fe80:")
+
+
+def validate_gateway_url(base_url: str) -> str:
+	"""
+	Return a normalized gateway URL, or raise ValueError.
+
+	Guards the URL before any request carries the tunnel auth secrets to it.
+	"""
+	url = normalize_base_url(base_url)
+	if not url:
+		raise ValueError("Tally Base URL is required.")
+
+	parsed = urlparse(url)
+	if (parsed.scheme or "").lower() not in {"http", "https"}:
+		raise ValueError("Tally Base URL must use http:// or https://.")
+
+	host = parsed.hostname or ""
+	if not host:
+		raise ValueError("Tally Base URL has no host.")
+	if is_link_local_hostname(host):
+		raise ValueError("Link-local addresses (169.254.x.x) are not valid Tally gateways.")
+	if not is_private_hostname(host) and (parsed.scheme or "").lower() != "https":
+		raise ValueError("A public Tally gateway URL must use https://.")
+
+	return url
 
 
 def is_public_https_url(base_url: str) -> bool:

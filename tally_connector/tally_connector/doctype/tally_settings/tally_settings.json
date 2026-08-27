@@ -14,7 +14,11 @@
   "request_timeout_sec",
   "column_break_company",
   "tally_company",
+  "erpnext_company",
   "xml_retention_days",
+  "masters_section",
+  "tally_supplier_parent",
+  "tally_customer_parent",
   "tunnel_auth_section",
   "tunnel_auth_header_name",
   "tunnel_auth_header_value",
@@ -85,11 +89,37 @@
    "mandatory_depends_on": "eval:doc.enabled"
   },
   {
+   "description": "Which ERPNext company maps to the Tally company above. Required when this site has more than one company, so documents cannot post into the wrong company's books.",
+   "fieldname": "erpnext_company",
+   "fieldtype": "Link",
+   "label": "ERPNext Company",
+   "options": "Company"
+  },
+  {
    "default": "30",
    "description": "Days to keep request/response XML on Synced Sync Log rows. Failed rows keep XML longer.",
    "fieldname": "xml_retention_days",
    "fieldtype": "Int",
    "label": "XML Retention Days (Synced)"
+  },
+  {
+   "fieldname": "masters_section",
+   "fieldtype": "Section Break",
+   "label": "Party Ledger Parents"
+  },
+  {
+   "default": "Sundry Creditors",
+   "description": "Tally parent group for Supplier ledgers.",
+   "fieldname": "tally_supplier_parent",
+   "fieldtype": "Data",
+   "label": "Supplier Ledger Parent"
+  },
+  {
+   "default": "Sundry Debtors",
+   "description": "Tally parent group for Customer ledgers.",
+   "fieldname": "tally_customer_parent",
+   "fieldtype": "Data",
+   "label": "Customer Ledger Parent"
   },
   {
    "fieldname": "tunnel_auth_section",

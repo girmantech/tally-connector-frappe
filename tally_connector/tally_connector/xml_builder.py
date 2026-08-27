@@ -26,6 +26,13 @@ def make_remote_id(company: str, reference_name: str) -> str:
 	return (cleaned or "ERPNEXT")[:100]
 
 
+def make_ledger_remote_id(company: str, doctype: str, name: str) -> str:
+	"""REMOTEID for party/ledger masters (Customer / Supplier)."""
+	raw = f"ERPNEXT-LEDGER-{company or ''}-{doctype or ''}-{name or ''}"
+	cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("-")
+	return (cleaned or "ERPNEXT-LEDGER")[:100]
+
+
 def tally_date(iso_date: str) -> str:
 	"""Convert YYYY-MM-DD (or already YYYYMMDD) to Tally DATE format."""
 	if not iso_date:
@@ -112,6 +119,99 @@ def build_payment_voucher_xml(
 							<AMOUNT>{amt}</AMOUNT>
 						</ALLLEDGERENTRIES.LIST>
 					</VOUCHER>
+				</TALLYMESSAGE>
+			</REQUESTDATA>
+		</IMPORTDATA>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_voucher_cancel_xml(
+	*,
+	company: str,
+	master_id: str,
+	remote_id: str = "",
+	voucher_type: str = "Payment",
+) -> str:
+	"""
+	Cancel a voucher Tally already holds.
+
+	Identity is MASTERID (the LASTVCHID we stored as tally_guid on create). That matches
+	the proven shape in tally_erpnext's cancel_voucher. REMOTEID is included when known
+	as a secondary hint, but MASTERID is what Tally uses to find the voucher.
+
+	Cancelling rather than deleting is deliberate: Tally keeps the voucher with entries
+	voided, which preserves the audit trail on both sides.
+
+	NOTE: verify against live TallyPrime before relying on this in production
+	(docs/PHASE_0A_IMPLEMENTATION.md item 5 / cancel spike).
+	"""
+	master_id = (master_id or "").strip()
+	if not master_id:
+		raise ValueError("master_id (Tally LASTVCHID / tally_guid) is required to cancel a voucher")
+
+	company_xml = xml_text(company)
+	master_xml = xml_text(master_id)
+	vch_type = xml_text(voucher_type)
+	remote_attr = f' REMOTEID="{xml_text(remote_id)}"' if remote_id else ""
+
+	return f"""<ENVELOPE>
+	<HEADER>
+		<TALLYREQUEST>Import Data</TALLYREQUEST>
+	</HEADER>
+	<BODY>
+		<IMPORTDATA>
+			<REQUESTDESC>
+				<REPORTNAME>Vouchers</REPORTNAME>
+				<STATICVARIABLES>
+					<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+				</STATICVARIABLES>
+			</REQUESTDESC>
+			<REQUESTDATA>
+				<TALLYMESSAGE xmlns:UDF="TallyUDF">
+					<VOUCHER{remote_attr} VCHTYPE="{vch_type}" ACTION="Cancel">
+						<MASTERID>{master_xml}</MASTERID>
+						<VOUCHERTYPENAME>{vch_type}</VOUCHERTYPENAME>
+						<ISCANCELLED>Yes</ISCANCELLED>
+					</VOUCHER>
+				</TALLYMESSAGE>
+			</REQUESTDATA>
+		</IMPORTDATA>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_ledger_create_xml(
+	*,
+	company: str,
+	ledger_name: str,
+	parent: str,
+	remote_id: str = "",
+) -> str:
+	"""Create (or remount-alter) a party ledger under Sundry Debtors/Creditors."""
+	company_xml = xml_text(company)
+	name_xml = xml_text(ledger_name)
+	parent_xml = xml_text(parent)
+	remote_attr = f' REMOTEID="{xml_text(remote_id)}"' if remote_id else ""
+
+	return f"""<ENVELOPE>
+	<HEADER>
+		<TALLYREQUEST>Import Data</TALLYREQUEST>
+	</HEADER>
+	<BODY>
+		<IMPORTDATA>
+			<REQUESTDESC>
+				<REPORTNAME>All Masters</REPORTNAME>
+				<STATICVARIABLES>
+					<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+				</STATICVARIABLES>
+			</REQUESTDESC>
+			<REQUESTDATA>
+				<TALLYMESSAGE xmlns:UDF="TallyUDF">
+					<LEDGER{remote_attr} Action="Create">
+						<NAME>{name_xml}</NAME>
+						<PARENT>{parent_xml}</PARENT>
+					</LEDGER>
 				</TALLYMESSAGE>
 			</REQUESTDATA>
 		</IMPORTDATA>

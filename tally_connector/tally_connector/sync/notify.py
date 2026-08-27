@@ -44,6 +44,64 @@ def notify_sync_failure(log_name: str, error: str):
 		frappe.log_error(title="Tally Connector: notify_sync_failure failed")
 
 
+def notify_endpoint_down(error: str, pending_count: int = 0):
+	"""
+	One alert for the outage, not one per queued document.
+
+	Called only on the transition into an outage (see sync.circuit.open_circuit), so a
+	batch of several hundred Pending rows produces a single message naming the backlog
+	rather than several hundred describing the same dead tunnel.
+	"""
+	try:
+		recipients = _manager_emails()
+		if not recipients:
+			return
+
+		subject = _("Tally gateway unreachable — sync is paused")
+		backlog = (
+			_("<p>{0} document(s) are waiting and will sync automatically once it is back.</p>").format(
+				pending_count
+			)
+			if pending_count
+			else _("<p>Queued documents will sync automatically once it is back.</p>")
+		)
+		message = (
+			_("<p>ERPNext cannot reach the Tally gateway.</p>")
+			+ backlog
+			+ _("<p>Error: {0}</p>").format(frappe.utils.escape_html((error or "")[:500]))
+			+ _(
+				"<p>Check that TallyPrime is open with the company loaded, and that the "
+				"tunnel (ngrok / cloudflared) is running on the client PC.</p>"
+			)
+			+ _("<p>No action is needed in ERPNext; nothing has been marked as failed.</p>")
+		)
+		frappe.sendmail(recipients=recipients, subject=subject, message=message, delayed=True)
+	except Exception:
+		frappe.log_error(title="Tally Connector: notify_endpoint_down failed")
+
+
+def notify_endpoint_recovered(since: str = "", pending_count: int = 0):
+	"""Close the loop, so nobody has to guess whether the earlier alert still applies."""
+	try:
+		recipients = _manager_emails()
+		if not recipients:
+			return
+
+		subject = _("Tally gateway is reachable again — sync resumed")
+		message = (
+			_("<p>ERPNext can reach the Tally gateway again.</p>")
+			+ (_("<p>The outage started at {0}.</p>").format(frappe.utils.escape_html(since)) if since else "")
+			+ (
+				_("<p>{0} queued document(s) are being pushed now.</p>").format(pending_count)
+				if pending_count
+				else ""
+			)
+		)
+		frappe.sendmail(recipients=recipients, subject=subject, message=message, delayed=True)
+	except Exception:
+		frappe.log_error(title="Tally Connector: notify_endpoint_recovered failed")
+
+
 def _manager_emails() -> list[str]:
 	roles = ("Accounts Manager", "System Manager")
 	users = frappe.get_all(

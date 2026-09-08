@@ -17,6 +17,7 @@
   "attempts",
   "last_attempt_on",
   "next_retry_on",
+  "waiting_on_sync_log",
   "section_error",
   "error_message",
   "section_payload",
@@ -115,6 +116,14 @@
    "read_only": 1
   },
   {
+   "description": "Set when this row cannot be pushed until a linked master (e.g. the Customer/Supplier ledger) has synced to Tally first. Cleared automatically once that row is Synced.",
+   "fieldname": "waiting_on_sync_log",
+   "fieldtype": "Link",
+   "label": "Waiting On Sync Log",
+   "options": "Tally Sync Log",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_error",
    "fieldtype": "Section Break",
    "label": "Error"
@@ -164,7 +173,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-24 05:30:00.000000",
+ "modified": "2026-08-31 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Sync Log",

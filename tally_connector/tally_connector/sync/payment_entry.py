@@ -18,6 +18,7 @@ from tally_connector.tally_connector.sync.outbox import (
 	mark_failed,
 	queue_cancel_push,
 	set_source_fields,
+	set_waiting_on,
 	strip_copied_tally_identity,
 )
 from tally_connector.tally_connector.xml_builder import (
@@ -174,6 +175,23 @@ def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
 	set_source_fields("Payment Entry", pe.name, "Pending")
 	frappe.db.commit()
 
+	waiting_on = payload.get("waiting_on_sync_log") or ""
+	if waiting_on:
+		msg = _(
+			"Payment Entry queued. Waiting for {0} {1} to sync to Tally first -- "
+			"will push automatically once that completes."
+		).format(pe.party_type, pe.party)
+		set_waiting_on(log_name, waiting_on, message=msg)
+		if trigger in {"manual", "submit"}:
+			frappe.msgprint(msg, indicator="blue", alert=True)
+		return {
+			"ok": True,
+			"status": "Pending",
+			"log_name": log_name,
+			"message": msg,
+			"waiting_on_sync_log": waiting_on,
+		}
+
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued for Tally sync. Sync Log {0} is Pending.").format(log_name)
 	if trigger == "manual":
@@ -212,11 +230,18 @@ def build_payment_payload(pe, settings) -> dict:
 
 	if not pe.party or not pe.party_type:
 		raise MappingError(_("Party is required to map the Tally party ledger."))
+	if pe.party_type not in ("Customer", "Supplier"):
+		raise MappingError(
+			_("Only Customer and Supplier parties are supported (got {0}).").format(pe.party_type)
+		)
 	if not pe.paid_from:
 		raise MappingError(_("Paid From account is required to map the Tally cash/bank ledger."))
 
-	party_ledger = resolve_ledger_name(pe.party_type, pe.party)
-	cash_ledger = resolve_ledger_name("Account", pe.paid_from)
+	# Account leg first: it is a cheap, local, side-effect-free check. Resolving the
+	# party leg can queue a master sync (a real side effect), so it only happens once
+	# we know the rest of the voucher is postable.
+	cash_ledger = resolve_cash_ledger(pe, settings)
+	party_ledger, waiting_on_sync_log = resolve_party_or_queue_master(pe, settings)
 	remote_id = make_remote_id(settings.tally_company, pe.name)
 	narration = pe.remarks or f"ERPNext Payment Entry {pe.name}"
 	if pe.name not in narration:
@@ -237,6 +262,7 @@ def build_payment_payload(pe, settings) -> dict:
 		"party_type": pe.party_type,
 		"party": pe.party,
 		"paid_from": pe.paid_from,
+		"waiting_on_sync_log": waiting_on_sync_log or "",
 	}
 
 
@@ -279,18 +305,48 @@ def _has_multiple_companies() -> bool:
 	return frappe.db.count("Company") > 1
 
 
-def resolve_ledger_name(doctype: str, name: str) -> str:
-	if not doctype or not name:
-		raise MappingError(_("Cannot resolve Tally ledger without a {0}.").format(doctype or "document"))
+def resolve_party_or_queue_master(pe, settings) -> tuple[str, str]:
+	"""
+	Resolve the party (Customer/Supplier) ledger name; queue the master if it hasn't
+	synced to Tally yet, instead of failing the Payment Entry outright.
 
-	if frappe.get_meta(doctype).has_field("tally_ledger_name"):
-		override = frappe.db.get_value(doctype, name, "tally_ledger_name")
-		if override:
-			return override.strip()
+	Returns ``(ledger_name, waiting_on_sync_log)``. ``waiting_on_sync_log`` is empty
+	when the master is already Synced; otherwise it names the master's Sync Log this
+	Payment Entry must wait on.
+	"""
+	from tally_connector.tally_connector.sync.masters import (
+		resolve_party_ledger_name,
+		sync_party_ledger,
+	)
 
-	if doctype == "Account":
-		account_name = frappe.db.get_value("Account", name, "account_name")
-		if account_name:
-			return account_name.strip()
+	doctype, name = pe.party_type, pe.party
+	ledger_name = resolve_party_ledger_name(doctype, name)
 
-	return name.strip()
+	if already_synced(doctype, name):
+		return ledger_name, ""
+
+	result = sync_party_ledger(doctype, name, trigger="auto")
+	status = result.get("status")
+	if status == "Synced":
+		return ledger_name, ""
+	if status == "Failed":
+		# Only reachable for a local validation problem caught before any Tally call
+		# (unsupported doctype, missing ledger name, connector disabled) -- a genuine
+		# Tally-side rejection is only ever discovered later, inside the master's own
+		# Sync Log attempt, and is handled by the wait/wake mechanism instead.
+		raise MappingError(
+			_("Could not queue {0} {1} for Tally sync: {2}").format(
+				doctype, name, result.get("error") or _("unknown error")
+			)
+		)
+	return ledger_name, result.get("log_name") or ""
+
+
+def resolve_cash_ledger(pe, settings) -> str:
+	"""Cash/Bank leg still requires an explicit, human-made mapping -- Accounts are
+	out of scope for auto-sync and always hard-fail when unmapped."""
+	from tally_connector.tally_connector.sync.mapping import resolve_mapped_ledgers
+
+	tally_company = (settings.tally_company or "").strip()
+	resolved = resolve_mapped_ledgers([("Account", pe.paid_from)], tally_company=tally_company)
+	return resolved[("Account", pe.paid_from)]

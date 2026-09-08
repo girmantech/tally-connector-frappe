@@ -48,6 +48,9 @@ doctype_js = {
 	"Customer": "public/js/party.js",
 	"Supplier": "public/js/party.js",
 }
+doctype_list_js = {
+	"Tally Ledger Map": "public/js/tally_ledger_map_list.js",
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -151,9 +154,13 @@ doc_events = {
 	},
 	"Customer": {
 		"after_insert": "tally_connector.tally_connector.sync.masters.on_insert",
+		"on_update": "tally_connector.tally_connector.sync.masters.on_update",
+		"on_trash": "tally_connector.tally_connector.sync.masters.on_trash",
 	},
 	"Supplier": {
 		"after_insert": "tally_connector.tally_connector.sync.masters.on_insert",
+		"on_update": "tally_connector.tally_connector.sync.masters.on_update",
+		"on_trash": "tally_connector.tally_connector.sync.masters.on_trash",
 	},
 }
 
@@ -172,6 +179,7 @@ scheduler_events = {
 	],
 	"daily": [
 		"tally_connector.tally_connector.tasks.purge_synced_xml",
+		"tally_connector.tally_connector.tasks.discover_tally_masters",
 	],
 }
 

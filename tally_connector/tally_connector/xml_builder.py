@@ -181,18 +181,104 @@ def build_voucher_cancel_xml(
 </ENVELOPE>"""
 
 
+LEDGER_FETCH_FIELDS = (
+	"NAME",
+	"PARENT",
+	"GUID",
+	"MASTERID",
+	"ISBILLWISEON",
+	"PARTYGSTIN",
+	"GSTIN",
+	"OPENINGBALANCE",
+	"LANGUAGEALIAS",
+)
+
+GROUP_FETCH_FIELDS = (
+	"NAME",
+	"PARENT",
+	"GUID",
+	"MASTERID",
+)
+
+
+def build_collection_xml(
+	*,
+	company: str,
+	collection_id: str,
+	tally_type: str,
+	fetch_fields: tuple[str, ...] | list[str],
+) -> str:
+	"""
+	Export a Tally collection with an explicit FETCH list.
+
+	Do not request NATIVEMETHOD=*. At 1–5k ledgers that is a multi-megabyte dump
+	over the tunnel; FETCH asks only for the fields the mirror stores.
+	"""
+	company_xml = xml_text(company)
+	id_xml = xml_text(collection_id)
+	type_xml = xml_text(tally_type)
+	fetch_xml = "\n\t\t\t\t\t\t".join(f"<FETCH>{xml_text(field)}</FETCH>" for field in fetch_fields)
+
+	return f"""<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Collection</TYPE>
+		<ID>{id_xml}</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+				<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+			</STATICVARIABLES>
+			<TDL>
+				<TDLMESSAGE>
+					<COLLECTION ISMODIFY="No" ISFIXED="No" ISINITIALIZE="Yes" ISOPTION="No" ISINTERNAL="No" NAME="{id_xml}">
+						<TYPE>{type_xml}</TYPE>
+						{fetch_xml}
+					</COLLECTION>
+				</TDLMESSAGE>
+			</TDL>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_ledgers_collection_xml(company: str) -> str:
+	return build_collection_xml(
+		company=company,
+		collection_id="List of Ledgers",
+		tally_type="Ledger",
+		fetch_fields=LEDGER_FETCH_FIELDS,
+	)
+
+
+def build_groups_collection_xml(company: str) -> str:
+	return build_collection_xml(
+		company=company,
+		collection_id="List of Groups",
+		tally_type="Group",
+		fetch_fields=GROUP_FETCH_FIELDS,
+	)
+
+
 def build_ledger_create_xml(
 	*,
 	company: str,
 	ledger_name: str,
 	parent: str,
 	remote_id: str = "",
+	is_billwise: bool = True,
+	gstin: str = "",
 ) -> str:
-	"""Create (or remount-alter) a party ledger under Sundry Debtors/Creditors."""
+	"""Create a party ledger the connector owns. PARENT is allowed only on create of an absent name."""
 	company_xml = xml_text(company)
 	name_xml = xml_text(ledger_name)
 	parent_xml = xml_text(parent)
 	remote_attr = f' REMOTEID="{xml_text(remote_id)}"' if remote_id else ""
+	billwise = "Yes" if is_billwise else "No"
+	gstin_xml = f"\n\t\t\t\t\t\t<PARTYGSTIN>{xml_text(gstin)}</PARTYGSTIN>" if (gstin or "").strip() else ""
 
 	return f"""<ENVELOPE>
 	<HEADER>
@@ -211,6 +297,64 @@ def build_ledger_create_xml(
 					<LEDGER{remote_attr} Action="Create">
 						<NAME>{name_xml}</NAME>
 						<PARENT>{parent_xml}</PARENT>
+						<ISBILLWISEON>{billwise}</ISBILLWISEON>{gstin_xml}
+					</LEDGER>
+				</TALLYMESSAGE>
+			</REQUESTDATA>
+		</IMPORTDATA>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_ledger_alter_xml(
+	*,
+	company: str,
+	ledger_name: str,
+	parent: str,
+	remote_id: str = "",
+	old_name: str = "",
+	gstin: str = "",
+	is_billwise: bool | None = None,
+) -> str:
+	"""
+	Alter a ledger the connector created.
+
+	PARENT is mandatory in Tally (Alter without it returns "Group Name not given").
+	Callers must pass the *same* parent used at Create. A different parent would
+	silently reparent the ledger (Phase 0A gap 2).
+
+	Identity is the NAME attribute (current Tally name). The NAME child is the new
+	name. Tally ignores a child OLDNAME tag for ledgers; Alter whose NAME child
+	does not already exist is treated as Create.
+	"""
+	company_xml = xml_text(company)
+	name_xml = xml_text(ledger_name)
+	parent_xml = xml_text(parent)
+	lookup_name = (old_name or ledger_name).strip()
+	remote_attr = f' REMOTEID="{xml_text(remote_id)}"' if remote_id else ""
+	name_attr = f' NAME="{xml_text(lookup_name)}"' if lookup_name else ""
+	gstin_xml = f"\n\t\t\t\t\t\t<PARTYGSTIN>{xml_text(gstin)}</PARTYGSTIN>" if gstin is not None and str(gstin).strip() else ""
+	billwise_xml = ""
+	if is_billwise is not None:
+		billwise_xml = f"\n\t\t\t\t\t\t<ISBILLWISEON>{'Yes' if is_billwise else 'No'}</ISBILLWISEON>"
+
+	return f"""<ENVELOPE>
+	<HEADER>
+		<TALLYREQUEST>Import Data</TALLYREQUEST>
+	</HEADER>
+	<BODY>
+		<IMPORTDATA>
+			<REQUESTDESC>
+				<REPORTNAME>All Masters</REPORTNAME>
+				<STATICVARIABLES>
+					<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+				</STATICVARIABLES>
+			</REQUESTDESC>
+			<REQUESTDATA>
+				<TALLYMESSAGE xmlns:UDF="TallyUDF">
+					<LEDGER{remote_attr}{name_attr} Action="Alter">
+						<NAME>{name_xml}</NAME>
+						<PARENT>{parent_xml}</PARENT>{billwise_xml}{gstin_xml}
 					</LEDGER>
 				</TALLYMESSAGE>
 			</REQUESTDATA>

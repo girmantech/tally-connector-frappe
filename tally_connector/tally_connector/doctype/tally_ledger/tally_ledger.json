@@ -1,0 +1,155 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-08-27 08:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "tally_company",
+  "ledger_name",
+  "parent_group",
+  "column_break_ids",
+  "tally_masterid",
+  "tally_guid",
+  "is_billwise",
+  "gstin",
+  "opening_balance",
+  "is_present",
+  "last_seen_on",
+  "aliases",
+  "unique_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "tally_company",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tally Company",
+   "reqd": 1
+  },
+  {
+   "bold": 1,
+   "fieldname": "ledger_name",
+   "fieldtype": "Data",
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Ledger Name",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "parent_group",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Parent Group"
+  },
+  {
+   "fieldname": "column_break_ids",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tally_masterid",
+   "fieldtype": "Data",
+   "label": "Tally Master ID"
+  },
+  {
+   "fieldname": "tally_guid",
+   "fieldtype": "Data",
+   "label": "Tally GUID"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_billwise",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Bill-wise"
+  },
+  {
+   "fieldname": "gstin",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "GSTIN"
+  },
+  {
+   "fieldname": "opening_balance",
+   "fieldtype": "Float",
+   "label": "Opening Balance",
+   "precision": "2"
+  },
+  {
+   "default": "1",
+   "fieldname": "is_present",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Present in last discovery"
+  },
+  {
+   "fieldname": "last_seen_on",
+   "fieldtype": "Datetime",
+   "label": "Last Seen On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "aliases",
+   "fieldtype": "Small Text",
+   "label": "Aliases"
+  },
+  {
+   "fieldname": "unique_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Unique Key",
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-08-27 08:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tally Connector",
+ "name": "Tally Ledger",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "ledger_name,parent_group,gstin,tally_company",
+ "show_title_field_in_link": 1,
+ "sort_field": "ledger_name",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "ledger_name"
+}

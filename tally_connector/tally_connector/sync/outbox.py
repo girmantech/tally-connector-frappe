@@ -137,11 +137,15 @@ def get_or_create_log(
 		log.request_xml = request_xml
 		if remote_id:
 			log.remote_id = remote_id
-		if log.status != "Synced":
-			log.status = "Pending"
-			log.error_message = ""
-			log.response_xml = ""
-			log.next_retry_on = None
+		# Every caller has already decided a real push is needed (masters.py's
+		# diff-based skip returns before this point when nothing changed), including
+		# on a row that was previously Synced -- e.g. a legitimate Alter after a
+		# ledger name change. So this always re-arms the row, even from Synced.
+		log.status = "Pending"
+		log.error_message = ""
+		log.response_xml = ""
+		log.next_retry_on = None
+		log.waiting_on_sync_log = ""
 		_save_log(log)
 		return log.name
 
@@ -200,6 +204,7 @@ def mark_synced(log_name: str, guid: str, response_xml: str = ""):
 	set_source_fields(log.reference_doctype, log.reference_name, "Synced", guid=guid, error="")
 	frappe.db.set_single_value("Tally Settings", "last_successful_push_on", now_datetime(), update_modified=False)
 	frappe.db.commit()
+	wake_dependents(log_name, "Synced")
 
 
 def mark_failed(log_name: str, error: str, response_xml: str = "", *, notify: bool = False):
@@ -222,6 +227,60 @@ def mark_failed(log_name: str, error: str, response_xml: str = "", *, notify: bo
 		from tally_connector.tally_connector.sync.notify import notify_sync_failure
 
 		notify_sync_failure(log_name, log.error_message)
+	wake_dependents(log_name, "Failed")
+
+
+def set_waiting_on(log_name: str, blocking_log_name: str, message: str = ""):
+	"""
+	Mark a Sync Log as blocked on another one (a master it depends on) instead of
+	letting it attempt a push that would fail against Tally right now.
+
+	The row stays Pending -- this is not a failure, just a known ordering constraint.
+	``process_sync_log`` re-checks the blocking log's status on every retry tick as a
+	safety net, and ``wake_dependents`` also fires immediately the moment the blocking
+	log resolves, so the wait ends as soon as possible rather than on the next cron.
+	"""
+	log = frappe.get_doc("Tally Sync Log", log_name)
+	log.status = "Pending"
+	log.waiting_on_sync_log = blocking_log_name
+	log.error_message = (message or _("Waiting for a linked master to sync to Tally first."))[:1000]
+	log.next_retry_on = endpoint_retry_datetime()
+	_save_log(log)
+	frappe.db.commit()
+
+
+def wake_dependents(log_name: str, resolved_status: str):
+	"""
+	Called once a Sync Log reaches a terminal state, to unblock anything waiting on it.
+
+	``resolved_status`` is always "Synced" or "Failed" -- the only two outcomes a
+	Sync Log can resolve to. A Tally-side naming conflict, a permanent rejection, and
+	an exhausted retry budget are all just "Failed" here; there is no third state for
+	a dependent to get stuck waiting on indefinitely.
+	"""
+	dependents = frappe.get_all(
+		"Tally Sync Log",
+		filters={"waiting_on_sync_log": log_name, "status": "Pending"},
+		pluck="name",
+	)
+	if not dependents:
+		return
+
+	if resolved_status == "Synced":
+		for dep_name in dependents:
+			frappe.db.set_value("Tally Sync Log", dep_name, "waiting_on_sync_log", "", update_modified=False)
+		frappe.db.commit()
+		for dep_name in dependents:
+			enqueue_process_sync_log(dep_name, force=True)
+		return
+
+	blocking_error = frappe.db.get_value("Tally Sync Log", log_name, "error_message") or _("unknown error")
+	for dep_name in dependents:
+		mark_failed(
+			dep_name,
+			_("Blocked by {0}, which failed to sync to Tally: {1}").format(log_name, blocking_error),
+			notify=True,
+		)
 
 
 def hold_for_endpoint(log_name: str, error: str, response_xml: str = ""):
@@ -380,6 +439,42 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 	log = frappe.get_doc("Tally Sync Log", log_name)
 	if log.status == "Synced" and log.tally_guid:
 		return TallyResponse(ok=True, raw="", guid=log.tally_guid)
+
+	if log.waiting_on_sync_log:
+		blocking_status = frappe.db.get_value("Tally Sync Log", log.waiting_on_sync_log, "status")
+		if blocking_status == "Synced":
+			log.db_set("waiting_on_sync_log", "", update_modified=False)
+			frappe.db.commit()
+			log.reload()
+		elif blocking_status == "Failed":
+			blocking_error = (
+				frappe.db.get_value("Tally Sync Log", log.waiting_on_sync_log, "error_message")
+				or _("unknown error")
+			)
+			mark_failed(
+				log_name,
+				_("Blocked by {0}, which failed to sync to Tally: {1}").format(
+					log.waiting_on_sync_log, blocking_error
+				),
+				notify=True,
+			)
+			return TallyResponse(
+				ok=False,
+				raw="",
+				error=_("Linked master failed to sync; this row cannot proceed."),
+				error_kind=ERROR_PERMANENT,
+			)
+		else:
+			# Blocking log is still Pending/In Progress (or has vanished) -- keep waiting
+			# without spending an attempt or touching Tally.
+			log.db_set("next_retry_on", endpoint_retry_datetime(), update_modified=False)
+			frappe.db.commit()
+			return TallyResponse(
+				ok=False,
+				raw="",
+				error=_("Waiting for a linked master to sync to Tally first."),
+				error_kind=ERROR_TRANSIENT,
+			)
 
 	if not log.request_xml:
 		result = TallyResponse(ok=False, raw="", error=_("Sync Log has no request XML"), error_kind=ERROR_PERMANENT)

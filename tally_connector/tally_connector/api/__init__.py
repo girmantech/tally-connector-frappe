@@ -100,3 +100,43 @@ def retry_sync_log(name: str):
 			log.reference_doctype
 		)
 	)
+
+
+def _require_settings_write():
+	settings = get_settings()
+	if not settings:
+		frappe.throw(_("Tally Settings not found."))
+	settings.check_permission("write")
+	return settings
+
+
+@frappe.whitelist()
+def discover_masters():
+	_require_settings_write()
+	from tally_connector.tally_connector.sync.discovery import run_discovery
+
+	return run_discovery()
+
+
+@frappe.whitelist()
+def auto_match_ledgers():
+	_require_settings_write()
+	from tally_connector.tally_connector.sync.mapping import run_auto_match
+
+	return run_auto_match()
+
+
+@frappe.whitelist()
+def download_mapping_csv():
+	_require_settings_write()
+	from tally_connector.tally_connector.sync.mapping_csv import export_mapping_csv
+
+	return export_mapping_csv()
+
+
+@frappe.whitelist()
+def import_mapping_csv(content: str):
+	_require_settings_write()
+	from tally_connector.tally_connector.sync.mapping_csv import import_mapping_csv as _import
+
+	return _import(content)

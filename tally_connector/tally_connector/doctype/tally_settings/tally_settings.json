@@ -19,6 +19,12 @@
   "masters_section",
   "tally_supplier_parent",
   "tally_customer_parent",
+  "discovery_section",
+  "discover_ledgers",
+  "auto_match_ledgers",
+  "column_break_discovery",
+  "last_discovery_on",
+  "last_discovery_status",
   "tunnel_auth_section",
   "tunnel_auth_header_name",
   "tunnel_auth_header_value",
@@ -116,10 +122,41 @@
   },
   {
    "default": "Sundry Debtors",
-   "description": "Tally parent group for Customer ledgers.",
+   "description": "Tally parent group for Customer ledgers created by the connector (absent names only).",
    "fieldname": "tally_customer_parent",
    "fieldtype": "Data",
    "label": "Customer Ledger Parent"
+  },
+  {
+   "fieldname": "discovery_section",
+   "fieldtype": "Section Break",
+   "label": "Tally Masters"
+  },
+  {
+   "fieldname": "discover_ledgers",
+   "fieldtype": "Button",
+   "label": "Discover Ledgers"
+  },
+  {
+   "fieldname": "auto_match_ledgers",
+   "fieldtype": "Button",
+   "label": "Auto-Match Ledgers"
+  },
+  {
+   "fieldname": "column_break_discovery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_discovery_on",
+   "fieldtype": "Datetime",
+   "label": "Last Discovery On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_discovery_status",
+   "fieldtype": "Small Text",
+   "label": "Last Discovery Status",
+   "read_only": 1
   },
   {
    "fieldname": "tunnel_auth_section",

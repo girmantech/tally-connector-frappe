@@ -1,7 +1,7 @@
 {
  "app": "tally_connector",
  "charts": [],
- "content": "[{\"id\":\"tc-header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Tally Connector</b></span>\",\"col\":12}},{\"id\":\"tc-settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Settings\",\"col\":4}},{\"id\":\"tc-log\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Sync Log\",\"col\":4}}]",
+ "content": "[{\"id\":\"tc-header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Tally Connector</b></span>\",\"col\":12}},{\"id\":\"tc-settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Settings\",\"col\":4}},{\"id\":\"tc-log\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Sync Log\",\"col\":4}},{\"id\":\"tc-ledgers\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger\",\"col\":4}},{\"id\":\"tc-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger Map\",\"col\":4}}]",
  "creation": "2026-08-18 08:40:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -46,6 +46,20 @@
    "label": "Tally Sync Log",
    "link_to": "Tally Sync Log",
    "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Tally Ledger",
+   "link_to": "Tally Ledger",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Tally Ledger Map",
+   "link_to": "Tally Ledger Map",
    "type": "DocType"
   }
  ],

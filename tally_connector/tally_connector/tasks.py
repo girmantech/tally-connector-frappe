@@ -179,3 +179,17 @@ def purge_synced_xml():
 
 	if synced or failed:
 		frappe.db.commit()
+
+
+def discover_tally_masters():
+	"""Daily: refresh the Tally ledger/group mirror when the connector is enabled."""
+	settings = get_settings()
+	if not settings or not settings.enabled:
+		return
+	from tally_connector.tally_connector.sync.discovery import run_discovery
+
+	try:
+		run_discovery(settings)
+		frappe.db.commit()
+	except Exception:
+		frappe.log_error(title="Tally Connector: scheduled discovery failed")

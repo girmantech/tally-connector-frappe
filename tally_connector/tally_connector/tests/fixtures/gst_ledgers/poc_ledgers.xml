@@ -1,0 +1,364 @@
+<ENVELOPE>
+ <HEADER>
+  <VERSION>1</VERSION>
+  <STATUS>1</STATUS>
+ </HEADER>
+ <BODY>
+  <DESC>
+   <CMPINFO>
+    <COMPANY>0</COMPANY>
+    <GROUP>0</GROUP>
+    <LEDGER>219</LEDGER>
+    <COSTCATEGORY>0</COSTCATEGORY>
+    <COSTCENTRE>0</COSTCENTRE>
+    <GODOWN>57</GODOWN>
+    <STOCKGROUP>0</STOCKGROUP>
+    <STOCKCATEGORY>0</STOCKCATEGORY>
+    <STOCKITEM>57</STOCKITEM>
+    <VOUCHERTYPE>2</VOUCHERTYPE>
+    <CURRENCY>61</CURRENCY>
+    <UNIT>0</UNIT>
+    <BUDGET>0</BUDGET>
+    <CLIENTRULE>0</CLIENTRULE>
+    <SERVERRULE>0</SERVERRULE>
+    <STATE>0</STATE>
+    <TDSRATE>0</TDSRATE>
+    <TAXCLASSIFICATION>0</TAXCLASSIFICATION>
+    <STCATEGORY>0</STCATEGORY>
+    <DEDUCTEETYPE>0</DEDUCTEETYPE>
+    <ATTENDANCETYPE>0</ATTENDANCETYPE>
+    <FBTCATEGORY>0</FBTCATEGORY>
+    <FBTASSESSEETYPE>0</FBTASSESSEETYPE>
+    <TARIFFCLASSIFICATION>0</TARIFFCLASSIFICATION>
+    <EXCISEDUTYCLASSIFICATION>0</EXCISEDUTYCLASSIFICATION>
+    <SERIALNUMBER>0</SERIALNUMBER>
+    <ADJUSTMENTCLASSIFICATION>0</ADJUSTMENTCLASSIFICATION>
+    <INCOMETAXSLAB>0</INCOMETAXSLAB>
+    <INCOMETAXCLASSIFICATION>0</INCOMETAXCLASSIFICATION>
+    <LBTCLASSIFICATION>0</LBTCLASSIFICATION>
+    <TAXUNIT>99</TAXUNIT>
+    <RETURNMASTER>0</RETURNMASTER>
+    <GSTCLASSIFICATION>0</GSTCLASSIFICATION>
+    <VOUCHERNUMBERSERIES>100</VOUCHERNUMBERSERIES>
+    <VOUCHER>101</VOUCHER>
+   </CMPINFO>
+  </DESC>
+  <DATA>
+   <COLLECTION ISMSTDEPTYPE="Yes" MSTDEPTYPE="8">
+    <LEDGER NAME="Abc Supplier" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Abc Supplier</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="ABC Traders Pvt. Ltd." RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>ABC Traders Pvt. Ltd.</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="ABD Traders Pvt. Ltd." RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>ABD Traders Pvt. Ltd.</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="ABE Traders Pvt. Ltd." RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>ABE Traders Pvt. Ltd.</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Cash" RESERVEDNAME="">
+     <PARENT TYPE="String">Cash-in-Hand</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Cash</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Freight Inward" RESERVEDNAME="">
+     <PARENT TYPE="String">Indirect Expenses</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <GSTAPPLICABLE TYPE="String">&#4; Not Applicable</GSTAPPLICABLE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Freight Inward</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Input CGST" RESERVEDNAME="">
+     <PARENT TYPE="String">Duties &amp; Taxes</PARENT>
+     <TAXTYPE TYPE="String">GST</TAXTYPE>
+     <GSTDUTYHEAD TYPE="String">CGST</GSTDUTYHEAD>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Input CGST</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Input IGST" RESERVEDNAME="">
+     <PARENT TYPE="String">Duties &amp; Taxes</PARENT>
+     <TAXTYPE TYPE="String">GST</TAXTYPE>
+     <GSTDUTYHEAD TYPE="String">IGST</GSTDUTYHEAD>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Input IGST</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Input SGST" RESERVEDNAME="">
+     <PARENT TYPE="String">Duties &amp; Taxes</PARENT>
+     <TAXTYPE TYPE="String">GST</TAXTYPE>
+     <GSTDUTYHEAD TYPE="String">SGST/UTGST</GSTDUTYHEAD>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Input SGST</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="POC Demo Expense" RESERVEDNAME="">
+     <PARENT TYPE="String">Indirect Expenses</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <GSTAPPLICABLE TYPE="String">&#4; Applicable</GSTAPPLICABLE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>POC Demo Expense</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="POC Test Party" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>POC Test Party</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Profit &amp; Loss A/c" RESERVEDNAME="Profit &amp; Loss A/c">
+     <PARENT TYPE="String">&#4; Primary</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Profit &amp; Loss A/c</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Renamed After Settings Change" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Renamed After Settings Change</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Renamed Then Rejected" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Renamed Then Rejected</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Rounded Off" RESERVEDNAME="">
+     <PARENT TYPE="String">Indirect Expenses</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <GSTAPPLICABLE TYPE="String">&#4; Not Applicable</GSTAPPLICABLE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Rounded Off</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Sanjay" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Sanjay</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE Bank" RESERVEDNAME="">
+     <PARENT TYPE="String">Bank Accounts</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE Bank</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE Purchase" RESERVEDNAME="">
+     <PARENT TYPE="String">Purchase Accounts</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <GSTAPPLICABLE TYPE="String">&#4; Applicable</GSTAPPLICABLE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE Purchase</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE REP" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE REP</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE Sales" RESERVEDNAME="">
+     <PARENT TYPE="String">Sales Accounts</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE Sales</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE Supplier BW" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE Supplier BW</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="SPIKE Supplier OA" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>SPIKE Supplier OA</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Supplier 1" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Supplier 1</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Test Customer 1" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Debtors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Test Customer 1</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Test Customer 2" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Debtors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Test Customer 2</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Test Supplier 1" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Test Supplier 1</NAME>
+      </NAME.LIST>
+      <LANGUAGEID TYPE="Number"> 1033</LANGUAGEID>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Test Supplier 2" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Test Supplier 2</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Test Supplier 3" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Test Supplier 3</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+    <LEDGER NAME="Xyz Supplier" RESERVEDNAME="">
+     <PARENT TYPE="String">Sundry Creditors</PARENT>
+     <TAXTYPE TYPE="String">Others</TAXTYPE>
+     <ISGSTAPPLICABLE TYPE="Logical">No</ISGSTAPPLICABLE>
+     <LANGUAGENAME.LIST>
+      <NAME.LIST TYPE="String">
+       <NAME>Xyz Supplier</NAME>
+      </NAME.LIST>
+     </LANGUAGENAME.LIST>
+    </LEDGER>
+   </COLLECTION>
+  </DATA>
+ </BODY>
+</ENVELOPE>

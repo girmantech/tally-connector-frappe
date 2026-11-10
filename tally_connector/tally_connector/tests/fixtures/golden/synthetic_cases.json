@@ -1,0 +1,276 @@
+[
+ {
+  "name": "purchase_accounting_only",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "ledger_lines": [
+    {
+     "ledger": "Expense",
+     "amount": 1000
+    },
+    {
+     "ledger": "Input GST",
+     "amount": 180.5
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Expense</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-1000.00</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Input GST</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-180.50</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_item_invoice_two_lines",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "inventory_lines": [
+    {
+     "item_name": "Item <1>",
+     "qty": 2.5,
+     "unit": "Nos",
+     "rate": 100.1234,
+     "amount": 250.31,
+     "ledger": "Purchase A"
+    },
+    {
+     "item_name": "Item 2",
+     "qty": 1000,
+     "unit": "Kgs",
+     "rate": 0.9,
+     "amount": 900,
+     "ledger": "Purchase B"
+    }
+   ],
+   "ledger_lines": [
+    {
+     "ledger": "Freight",
+     "amount": 30.19
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Item Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t\t<STOCKITEMNAME>Item &lt;1&gt;</STOCKITEMNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<RATE>100.1234/Nos</RATE>\n\t\t\t\t\t\t\t<AMOUNT>-250.31</AMOUNT>\n\t\t\t\t\t\t\t<ACTUALQTY>2.5 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t<BILLEDQTY>2.5 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t<BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<GODOWNNAME>Main Location</GODOWNNAME>\n\t\t\t\t\t\t\t\t<AMOUNT>-250.31</AMOUNT>\n\t\t\t\t\t\t\t\t<ACTUALQTY>2.5 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t\t<BILLEDQTY>2.5 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t</BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t<ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<LEDGERNAME>Purchase A</LEDGERNAME>\n\t\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t\t<AMOUNT>-250.31</AMOUNT>\n\t\t\t\t\t\t\t</ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t</ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t<ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t\t<STOCKITEMNAME>Item 2</STOCKITEMNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<RATE>0.9/Kgs</RATE>\n\t\t\t\t\t\t\t<AMOUNT>-900.00</AMOUNT>\n\t\t\t\t\t\t\t<ACTUALQTY>1000 Kgs</ACTUALQTY>\n\t\t\t\t\t\t\t<BILLEDQTY>1000 Kgs</BILLEDQTY>\n\t\t\t\t\t\t\t<BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<GODOWNNAME>Main Location</GODOWNNAME>\n\t\t\t\t\t\t\t\t<AMOUNT>-900.00</AMOUNT>\n\t\t\t\t\t\t\t\t<ACTUALQTY>1000 Kgs</ACTUALQTY>\n\t\t\t\t\t\t\t\t<BILLEDQTY>1000 Kgs</BILLEDQTY>\n\t\t\t\t\t\t\t</BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t<ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<LEDGERNAME>Purchase B</LEDGERNAME>\n\t\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t\t<AMOUNT>-900.00</AMOUNT>\n\t\t\t\t\t\t\t</ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t</ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Freight</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-30.19</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_credit_and_round_off",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "inventory_lines": [
+    {
+     "item_name": "I",
+     "qty": 1,
+     "unit": "Nos",
+     "rate": 1000,
+     "amount": 1000,
+     "ledger": "P"
+    }
+   ],
+   "ledger_lines": [
+    {
+     "ledger": "TDS Payable",
+     "amount": -10
+    },
+    {
+     "ledger": "Rounded Off",
+     "amount": -0.5
+    },
+    {
+     "ledger": "Input IGST",
+     "amount": 190.0
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Item Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t\t<STOCKITEMNAME>I</STOCKITEMNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<RATE>1000/Nos</RATE>\n\t\t\t\t\t\t\t<AMOUNT>-1000.00</AMOUNT>\n\t\t\t\t\t\t\t<ACTUALQTY>1 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t<BILLEDQTY>1 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t<BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<GODOWNNAME>Main Location</GODOWNNAME>\n\t\t\t\t\t\t\t\t<AMOUNT>-1000.00</AMOUNT>\n\t\t\t\t\t\t\t\t<ACTUALQTY>1 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t\t<BILLEDQTY>1 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t</BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t<ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<LEDGERNAME>P</LEDGERNAME>\n\t\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t\t<AMOUNT>-1000.00</AMOUNT>\n\t\t\t\t\t\t\t</ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t</ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>TDS Payable</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>10.00</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Rounded Off</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>0.50</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Input IGST</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-190.00</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_with_supplier_invoice_and_date",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "supplier_invoice_no": "INV/77",
+   "supplier_invoice_date": "2026-10-05",
+   "ledger_lines": [
+    {
+     "ledger": "Expense",
+     "amount": 1180.5
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<REFERENCE>INV/77</REFERENCE>\n\t\t\t\t\t\t<REFERENCEDATE>20261005</REFERENCEDATE>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Expense</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_reference_without_date",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "supplier_invoice_no": "INV/78",
+   "ledger_lines": [
+    {
+     "ledger": "Expense",
+     "amount": 1180.5
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<REFERENCE>INV/78</REFERENCE>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Expense</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_no_remote_id_custom_godown",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "",
+   "godown": "Cold Store",
+   "inventory_lines": [
+    {
+     "item_name": "I",
+     "qty": 3,
+     "unit": "Nos",
+     "rate": 393.5,
+     "amount": 1180.5,
+     "ledger": "P"
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Item Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t\t<STOCKITEMNAME>I</STOCKITEMNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<RATE>393.5/Nos</RATE>\n\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t<ACTUALQTY>3 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t<BILLEDQTY>3 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t<BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<GODOWNNAME>Cold Store</GODOWNNAME>\n\t\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t\t<ACTUALQTY>3 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t\t<BILLEDQTY>3 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t</BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t<ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<LEDGERNAME>P</LEDGERNAME>\n\t\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t</ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t</ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_empty_godown_falls_back",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "godown": "",
+   "inventory_lines": [
+    {
+     "item_name": "I",
+     "qty": 3,
+     "unit": "Nos",
+     "rate": 393.5,
+     "amount": 1180.5,
+     "ledger": "P"
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Item Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t\t<STOCKITEMNAME>I</STOCKITEMNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<RATE>393.5/Nos</RATE>\n\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t<ACTUALQTY>3 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t<BILLEDQTY>3 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t<BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<GODOWNNAME>Main Location</GODOWNNAME>\n\t\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t\t<ACTUALQTY>3 Nos</ACTUALQTY>\n\t\t\t\t\t\t\t\t<BILLEDQTY>3 Nos</BILLEDQTY>\n\t\t\t\t\t\t\t</BATCHALLOCATIONS.LIST>\n\t\t\t\t\t\t\t<ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<LEDGERNAME>P</LEDGERNAME>\n\t\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t\t<AMOUNT>-1180.50</AMOUNT>\n\t\t\t\t\t\t\t</ACCOUNTINGALLOCATIONS.LIST>\n\t\t\t\t\t\t</ALLINVENTORYENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "purchase_tiny_and_negative_zero",
+  "builder": "purchase",
+  "kwargs": {
+   "company": "Co & Sons <1>",
+   "date": "2026-11-01",
+   "party_ledger": "Supplier \"A\" & Co",
+   "party_amount": 1180.5,
+   "bill_ref": "B-1&2",
+   "narration": "PINV-1: it's <ok>",
+   "remote_id": "ERPNEXT-Co-PINV-1",
+   "ledger_lines": [
+    {
+     "ledger": "E",
+     "amount": 0.004
+    },
+    {
+     "ledger": "F",
+     "amount": -0.0
+    }
+   ]
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>Co &amp; Sons &lt;1&gt;</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-Co-PINV-1\" VCHTYPE=\"Purchase\" ACTION=\"Create\" OBJVIEW=\"Invoice Voucher View\">\n\t\t\t\t\t\t<DATE>20261101</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>Supplier &quot;A&quot; &amp; Co</PARTYLEDGERNAME>\n\t\t\t\t\t\t<PARTYNAME>Supplier &quot;A&quot; &amp; Co</PARTYNAME>\n\t\t\t\t\t\t<NARRATION>PINV-1: it&apos;s &lt;ok&gt;</NARRATION>\n\t\t\t\t\t\t<ISINVOICE>Yes</ISINVOICE>\n\t\t\t\t\t\t<VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>\n\t\t\t\t\t\t<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Supplier &quot;A&quot; &amp; Co</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<ISPARTYLEDGER>Yes</ISPARTYLEDGER>\n\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t<BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t\t\t<NAME>B-1&amp;2</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>1180.50</AMOUNT>\n\t\t\t\t\t\t\t</BILLALLOCATIONS.LIST>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>E</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-0.00</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t\t<LEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>F</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>0.00</AMOUNT>\n\t\t\t\t\t\t</LEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "payment_basic",
+  "builder": "payment",
+  "kwargs": {
+   "company": "POC Test Company",
+   "date": "2026-08-18",
+   "party_ledger": "POC Test Party",
+   "cash_ledger": "Cash",
+   "amount": 100,
+   "narration": "ERPNext Payment Entry ACC-PAY-1",
+   "remote_id": "ERPNEXT-POC-Test-Company-ACC-PAY-1"
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>POC Test Company</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"ERPNEXT-POC-Test-Company-ACC-PAY-1\" VCHTYPE=\"Payment\" ACTION=\"Create\">\n\t\t\t\t\t\t<DATE>20260818</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>POC Test Party</PARTYLEDGERNAME>\n\t\t\t\t\t\t<NARRATION>ERPNext Payment Entry ACC-PAY-1</NARRATION>\n\t\t\t\t\t\t<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>POC Test Party</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-100.00</AMOUNT>\n\t\t\t\t\t\t</ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t<ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Cash</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>100.00</AMOUNT>\n\t\t\t\t\t\t</ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "payment_special_chars_no_remote",
+  "builder": "payment",
+  "kwargs": {
+   "company": "A&B",
+   "date": "2026-01-31",
+   "party_ledger": "X \"Y\" <Z>",
+   "cash_ledger": "Bank's A/c",
+   "amount": 12345.678,
+   "narration": "n & m"
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>A&amp;B</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER VCHTYPE=\"Payment\" ACTION=\"Create\">\n\t\t\t\t\t\t<DATE>20260131</DATE>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>\n\t\t\t\t\t\t<PARTYLEDGERNAME>X &quot;Y&quot; &lt;Z&gt;</PARTYLEDGERNAME>\n\t\t\t\t\t\t<NARRATION>n &amp; m</NARRATION>\n\t\t\t\t\t\t<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>\n\t\t\t\t\t\t<ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>X &quot;Y&quot; &lt;Z&gt;</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>-12345.68</AMOUNT>\n\t\t\t\t\t\t</ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t<ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t\t\t<LEDGERNAME>Bank&apos;s A/c</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>12345.68</AMOUNT>\n\t\t\t\t\t\t</ALLLEDGERENTRIES.LIST>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "cancel_with_remote",
+  "builder": "cancel",
+  "kwargs": {
+   "company": "POC Test Company",
+   "master_id": "70",
+   "remote_id": "SPIKE-A41-R1",
+   "voucher_type": "Purchase"
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>POC Test Company</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER REMOTEID=\"SPIKE-A41-R1\" VCHTYPE=\"Purchase\" ACTION=\"Cancel\">\n\t\t\t\t\t\t<MASTERID>70</MASTERID>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n\t\t\t\t\t\t<ISCANCELLED>Yes</ISCANCELLED>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "cancel_payment_default",
+  "builder": "cancel",
+  "kwargs": {
+   "company": "POC Test Company",
+   "master_id": " 41 "
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>POC Test Company</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER VCHTYPE=\"Payment\" ACTION=\"Cancel\">\n\t\t\t\t\t\t<MASTERID>41</MASTERID>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>\n\t\t\t\t\t\t<ISCANCELLED>Yes</ISCANCELLED>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ },
+ {
+  "name": "cancel_special_chars_no_remote",
+  "builder": "cancel",
+  "kwargs": {
+   "company": "A&B",
+   "master_id": "9",
+   "voucher_type": "Payment"
+  },
+  "expected": "<ENVELOPE>\n\t<HEADER>\n\t\t<TALLYREQUEST>Import Data</TALLYREQUEST>\n\t</HEADER>\n\t<BODY>\n\t\t<IMPORTDATA>\n\t\t\t<REQUESTDESC>\n\t\t\t\t<REPORTNAME>Vouchers</REPORTNAME>\n\t\t\t\t<STATICVARIABLES>\n\t\t\t\t\t<SVCURRENTCOMPANY>A&amp;B</SVCURRENTCOMPANY>\n\t\t\t\t</STATICVARIABLES>\n\t\t\t</REQUESTDESC>\n\t\t\t<REQUESTDATA>\n\t\t\t\t<TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n\t\t\t\t\t<VOUCHER VCHTYPE=\"Payment\" ACTION=\"Cancel\">\n\t\t\t\t\t\t<MASTERID>9</MASTERID>\n\t\t\t\t\t\t<VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>\n\t\t\t\t\t\t<ISCANCELLED>Yes</ISCANCELLED>\n\t\t\t\t\t</VOUCHER>\n\t\t\t\t</TALLYMESSAGE>\n\t\t\t</REQUESTDATA>\n\t\t</IMPORTDATA>\n\t</BODY>\n</ENVELOPE>"
+ }
+]

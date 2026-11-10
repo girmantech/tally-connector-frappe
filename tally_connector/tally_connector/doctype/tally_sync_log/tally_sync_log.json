@@ -9,13 +9,19 @@
   "reference_name",
   "direction",
   "remote_id",
+  "tally_company",
   "column_break_status",
   "status",
+  "last_result",
+  "tally_change",
+  "tally_alter_id",
+  "tally_masterid",
   "tally_guid",
   "synced_on",
   "attempts",
   "last_attempt_on",
   "next_retry_on",
+  "waiting_on_sync_log",
   "section_error",
   "error_message",
   "section_payload",
@@ -23,7 +29,9 @@
   "section_xml",
   "request_xml",
   "column_break_xml",
-  "response_xml"
+  "response_xml",
+  "section_history",
+  "events"
  ],
  "fields": [
   {
@@ -41,8 +49,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Reference Name",
-   "options": "reference_doctype",
-   "reqd": 1
+   "options": "reference_doctype"
   },
   {
    "default": "ERPNext to Tally",
@@ -61,6 +68,14 @@
    "read_only": 1
   },
   {
+   "description": "The Tally company this row belongs to. Stamped when the row is made.",
+   "fieldname": "tally_company",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Tally Company",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_status",
    "fieldtype": "Column Break"
   },
@@ -75,6 +90,40 @@
    "reqd": 1
   },
   {
+   "description": "Outcome of the last successful push. Failures go in Error Message, not here.",
+   "fieldname": "last_result",
+   "fieldtype": "Small Text",
+   "label": "Last Result",
+   "read_only": 1
+  },
+  {
+   "description": "Set when the Tally voucher was edited, cancelled or deleted after the Payment Entry was created. The Payment Entry is never changed automatically: review it, then clear this.",
+   "fieldname": "tally_change",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Changed in Tally",
+   "options": "\nEdited in Tally\nCancelled in Tally\nDeleted in Tally"
+  },
+  {
+   "description": "Tally's change counter for the voucher at the last time it was seen. It rises on every edit.",
+   "fieldname": "tally_alter_id",
+   "fieldtype": "Data",
+   "label": "Tally AlterID",
+   "length": 40,
+   "read_only": 1
+  },
+  {
+   "description": "Tally's own number for the voucher (MASTERID, the LASTVCHID of the import). Used to find the voucher in an export. The GUID is the company GUID + this number in hex.",
+   "fieldname": "tally_masterid",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tally MASTERID",
+   "length": 40,
+   "read_only": 1
+  },
+  {
+   "description": "Tally's GUID. For vouchers sent from ERPNext it is filled by the read-back after the push; the id used to find them is the MASTERID.",
    "fieldname": "tally_guid",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -104,6 +153,14 @@
    "fieldname": "next_retry_on",
    "fieldtype": "Datetime",
    "label": "Next Retry On",
+   "read_only": 1
+  },
+  {
+   "description": "Set when this row cannot be pushed until a linked master (e.g. the Customer/Supplier ledger) has synced to Tally first. Cleared automatically once that row is Synced.",
+   "fieldname": "waiting_on_sync_log",
+   "fieldtype": "Link",
+   "label": "Waiting On Sync Log",
+   "options": "Tally Sync Log",
    "read_only": 1
   },
   {
@@ -152,11 +209,25 @@
    "label": "Response XML",
    "options": "XML",
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "description": "Everything that was sent for this document, oldest first. The fields above show only the current state.",
+   "fieldname": "section_history",
+   "fieldtype": "Section Break",
+   "label": "History"
+  },
+  {
+   "fieldname": "events",
+   "fieldtype": "Table",
+   "label": "Events",
+   "options": "Tally Sync Event",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-24 05:30:00.000000",
+ "modified": "2026-11-01 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Sync Log",

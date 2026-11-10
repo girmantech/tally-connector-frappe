@@ -6,7 +6,11 @@ from urllib.parse import urlparse
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import cint
 
+
+INBOUND_DOCUMENTS = ("Payment Entry (Pay)",)
+VOUCHER_DOCUMENTS = ("Purchase Invoice", "Debit Note", "Payment Entry (Pay)")
 
 PRIVATE_HOST_PREFIXES = (
 	"localhost",
@@ -45,12 +49,18 @@ class TallySettings(Document):
 	def validate(self):
 		# Product path is always Direct Push (tunnel or LAN).
 		self.connection_mode = "Direct Push"
+		self._validate_company_map_rows()
+		self._sync_legacy_company_fields()
+		self._validate_sync_rules()
+		self._validate_parent_groups()
 
 		if not self.enabled:
 			return
 
 		if not self.tally_company:
-			frappe.throw(_("Tally Company Name is required when the connector is enabled"))
+			frappe.throw(
+				_("Fetch companies from Tally and enable at least one row when the connector is enabled.")
+			)
 
 		if not self.tally_base_url:
 			frappe.throw(_("Tally Base URL is required when the connector is enabled"))
@@ -78,19 +88,122 @@ class TallySettings(Document):
 		if not self.xml_retention_days or self.xml_retention_days < 1:
 			self.xml_retention_days = 30
 
+		if not (self.tally_supplier_parent or "").strip():
+			self.tally_supplier_parent = "Sundry Creditors"
+		if not (self.tally_customer_parent or "").strip():
+			self.tally_customer_parent = "Sundry Debtors"
+
 		# Edge auth required for non-private HTTPS targets.
 		if scheme == "https" and not _is_private_hostname(hostname):
-			has_auth = bool(
-				(self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value"))
-				or (self.tunnel_auth_header_name_2 and self._has_password("tunnel_auth_header_value_2"))
-			)
-			if not has_auth:
+			if (self.auth_type or "Custom Header") == "Basic Auth":
+				has_auth = bool(self.basic_auth_username and self._has_password("basic_auth_password"))
+				if not has_auth:
+					frappe.throw(_("Tunnel edge auth is required for public HTTPS URLs. Set a Username and Password."))
+			else:
+				has_auth = bool(
+					(self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value"))
+					or (self.tunnel_auth_header_name_2 and self._has_password("tunnel_auth_header_value_2"))
+				)
+				if not has_auth:
+					frappe.throw(
+						_(
+							"Tunnel edge auth is required for public HTTPS URLs. "
+							"Set Auth Header Name + Value (e.g. Authorization, or Cloudflare Access headers)."
+						)
+					)
+
+	def _validate_sync_rules(self):
+		seen = set()
+		for row in self.get("sync_rules") or []:
+			if row.direction == "Tally to ERPNext" and row.document not in INBOUND_DOCUMENTS:
 				frappe.throw(
-					_(
-						"Tunnel edge auth is required for public HTTPS URLs. "
-						"Set Auth Header Name + Value (e.g. Authorization, or Cloudflare Access headers)."
+					_("Sync Rules row {0}: Tally to ERPNext is only supported for {1}.").format(
+						row.idx, ", ".join(INBOUND_DOCUMENTS)
 					)
 				)
+			if (row.get("tally_voucher_type") or "").strip() and (
+				row.direction != "ERPNext to Tally" or row.document not in VOUCHER_DOCUMENTS
+			):
+				frappe.throw(
+					_(
+						"Sync Rules row {0}: Tally Voucher Type only applies to a document that becomes a "
+						"voucher and goes from ERPNext to Tally ({1})."
+					).format(row.idx, ", ".join(VOUCHER_DOCUMENTS))
+				)
+			if row.document in seen:
+				frappe.throw(
+					_("Sync Rules row {0}: {1} is listed more than once. Keep one row per document.").format(
+						row.idx, row.document
+					)
+				)
+			seen.add(row.document)
+
+	def _validate_parent_groups(self):
+		"""A changed group name must be in the mirror, when the mirror has been filled at all."""
+		company = (self.tally_company or "").strip()
+		if not company or not frappe.db.exists("Tally Group", {"tally_company": company, "is_present": 1}):
+			return
+		for fieldname in ("tally_purchase_parent", "tally_sales_parent"):
+			name = (self.get(fieldname) or "").strip()
+			self.set(fieldname, name)
+			if not name or not self.has_value_changed(fieldname):
+				continue
+			if not frappe.db.exists("Tally Group", {"tally_company": company, "group_name": name, "is_present": 1}):
+				frappe.throw(
+					_("Tally group '{0}' ({1}) is not in the mirror for {2}. Check the spelling, or run Discover Ledgers.").format(
+						name, self.meta.get_label(fieldname), company
+					)
+				)
+
+	def _validate_company_map_rows(self):
+		seen_tally = set()
+		seen_erp = set()
+		for row in self.get("tally_companies") or []:
+			tally_name = (row.tally_company or "").strip()
+			if tally_name:
+				if tally_name in seen_tally:
+					frappe.throw(_("Duplicate Tally company '{0}'.").format(tally_name))
+				seen_tally.add(tally_name)
+			erp_name = (row.erpnext_company or "").strip()
+			if erp_name:
+				if erp_name in seen_erp:
+					frappe.throw(_("ERPNext company '{0}' is mapped more than once.").format(erp_name))
+				seen_erp.add(erp_name)
+		enabled = [row for row in self.get("tally_companies") or [] if cint(row.enabled) and (row.tally_company or "").strip()]
+		if len(enabled) > 1:
+			for row in enabled:
+				if not (row.erpnext_company or "").strip():
+					frappe.throw(
+						_("With more than one enabled company, each needs an ERPNext Company: {0} has none.").format(
+							row.tally_company
+						)
+					)
+
+	def _sync_legacy_company_fields(self):
+		"""Keep hidden tally_company / erpnext_company in sync for existing push/discover.
+
+		Empty table: leave the hidden fields alone so a save before migrate does not wipe them.
+		"""
+		rows = list(self.get("tally_companies") or [])
+		if not rows:
+			return
+		picked = self._pick_legacy_company_row()
+		if not picked:
+			self.tally_company = ""
+			self.erpnext_company = None
+			return
+		self.tally_company = (picked.tally_company or "").strip()
+		self.erpnext_company = (picked.erpnext_company or "").strip() or None
+
+	def _pick_legacy_company_row(self):
+		rows = list(self.get("tally_companies") or [])
+		for row in rows:
+			if cint(row.enabled) and (row.tally_company or "").strip() and (row.erpnext_company or "").strip():
+				return row
+		for row in rows:
+			if cint(row.enabled) and (row.tally_company or "").strip():
+				return row
+		return None
 
 	def _has_password(self, fieldname: str) -> bool:
 		"""True if password is set on this doc or already stored."""

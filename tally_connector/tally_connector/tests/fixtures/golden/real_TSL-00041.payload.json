@@ -1,0 +1,25 @@
+{
+  "bill_ref": "110220",
+  "company": "POC Test Company",
+  "date": "2026-10-13",
+  "depends_on_logs": [],
+  "inventory_lines": [
+    {
+      "amount": 250.0,
+      "item_code": "TI-5",
+      "item_name": "Test Item 5",
+      "ledger": "SPIKE Purchase",
+      "qty": 2.0,
+      "rate": 125.0,
+      "unit": "Nos"
+    }
+  ],
+  "ledger_lines": [],
+  "narration": "PINV-26-00011: Against Supplier Invoice 110220 [ERPNEXT-POC-Test-Company-PINV-26-00011]",
+  "party_amount": 250.0,
+  "party_ledger": "Abc Supplier",
+  "purchase_invoice": "PINV-26-00011",
+  "remote_id": "ERPNEXT-POC-Test-Company-PINV-26-00011",
+  "supplier_invoice_date": "",
+  "supplier_invoice_no": "110220"
+}

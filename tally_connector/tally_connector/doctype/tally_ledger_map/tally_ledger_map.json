@@ -1,0 +1,193 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-08-27 08:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "erp_doctype",
+  "erp_name",
+  "erp_company",
+  "column_break_tally",
+  "tally_company",
+  "status",
+  "mapping_source",
+  "section_tally",
+  "tally_ledger_name",
+  "tally_parent_group",
+  "tally_masterid",
+  "last_verified_on",
+  "match_note",
+  "unique_erp_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "erp_doctype",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "ERPNext DocType",
+   "options": "Customer\nSupplier\nAccount",
+   "reqd": 1
+  },
+  {
+   "fieldname": "erp_name",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "ERPNext Name",
+   "options": "erp_doctype",
+   "reqd": 1
+  },
+  {
+   "fieldname": "erp_company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "ERPNext Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "column_break_tally",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tally_company",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Tally Company",
+   "reqd": 1
+  },
+  {
+   "default": "Unmapped",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Unmapped\nMapped\nAmbiguous\nConflict\nInactive",
+   "reqd": 1
+  },
+  {
+   "fieldname": "mapping_source",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Mapping Source",
+   "options": "\nAuto Matched\nManual\nCSV Import\nCreated by Connector"
+  },
+  {
+   "fieldname": "section_tally",
+   "fieldtype": "Section Break",
+   "label": "Tally Ledger"
+  },
+  {
+   "fieldname": "tally_ledger_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tally Ledger Name"
+  },
+  {
+   "description": "Observed parent in Tally. Never assumed.",
+   "fieldname": "tally_parent_group",
+   "fieldtype": "Data",
+   "label": "Tally Parent Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tally_masterid",
+   "fieldtype": "Data",
+   "label": "Tally Master ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_verified_on",
+   "fieldtype": "Datetime",
+   "label": "Last Verified On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "match_note",
+   "fieldtype": "Small Text",
+   "label": "Match Note"
+  },
+  {
+   "fieldname": "unique_erp_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Unique ERP Key",
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-08-27 08:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tally Connector",
+ "name": "Tally Ledger Map",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "erp_name,tally_ledger_name,status",
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [
+  {
+   "color": "Blue",
+   "title": "Unmapped"
+  },
+  {
+   "color": "Green",
+   "title": "Mapped"
+  },
+  {
+   "color": "Orange",
+   "title": "Ambiguous"
+  },
+  {
+   "color": "Red",
+   "title": "Conflict"
+  },
+  {
+   "color": "Gray",
+   "title": "Inactive"
+  }
+ ],
+ "title_field": "erp_name",
+ "track_changes": 1
+}

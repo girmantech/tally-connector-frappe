@@ -9,9 +9,30 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from tally_connector.tally_connector.sync.outbox import DIRECTION_ERP_TO_TALLY, mark_failed, mark_synced
+from tally_connector.tally_connector.sync.outbox import (
+	DIRECTION_ERP_TO_TALLY,
+	get_settings,
+	mark_failed,
+	mark_synced,
+	tally_ref,
+)
 
 AGENT_ROLES = ("Tally Agent", "System Manager")
+
+
+def assert_agent_pull_enabled():
+	"""
+	Agent Pull is parked; Direct Push is the product path.
+
+	These endpoints let a caller declare a Sync Log Synced with an arbitrary GUID, so they
+	stay inert unless an operator has deliberately switched the connector to Agent Pull.
+	"""
+	settings = get_settings()
+	if not settings or (settings.get("connection_mode") or "Direct Push") != "Agent Pull":
+		frappe.throw(
+			_("Agent Pull is not enabled. Set Connection Mode to Agent Pull in Tally Settings."),
+			frappe.PermissionError,
+		)
 
 
 def assert_agent():
@@ -20,6 +41,7 @@ def assert_agent():
 	roles = set(frappe.get_roles())
 	if not roles.intersection(AGENT_ROLES):
 		frappe.throw(_("Not permitted. Assign the Tally Agent role to this user."), frappe.PermissionError)
+	assert_agent_pull_enabled()
 
 
 @frappe.whitelist()
@@ -66,12 +88,12 @@ def report_sync_result(
 		frappe.throw(_("Sync Log name is required."))
 
 	log_doc = frappe.get_doc("Tally Sync Log", log)
-	if log_doc.status == "Synced" and log_doc.tally_guid:
+	if log_doc.status == "Synced" and tally_ref(log_doc):
 		return {
 			"ok": True,
 			"skipped": True,
 			"status": "Synced",
-			"tally_guid": log_doc.tally_guid,
+			"tally_guid": tally_ref(log_doc),
 			"message": _("Already synced."),
 		}
 

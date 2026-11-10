@@ -20,6 +20,10 @@ from tally_connector.tally_connector.tally_client import (
 RETRY_BACKOFF_MINUTES = (1, 2, 5, 15, 30, 60)
 MAX_ATTEMPTS = 10
 
+# While the gateway is unreachable, rows are re-checked at this cadence instead of
+# consuming their attempt budget. Matches the retry scheduler's cron interval.
+ENDPOINT_DOWN_RETRY_MINUTES = 5
+
 
 def classify_failure(result: TallyResponse) -> str:
 	"""Return ERROR_TRANSIENT | ERROR_AUTH | ERROR_PERMANENT."""
@@ -64,11 +68,37 @@ def classify_failure(result: TallyResponse) -> str:
 	return ERROR_PERMANENT
 
 
+def is_endpoint_failure(kind: str) -> bool:
+	"""
+	True when we never reached Tally, as opposed to Tally rejecting this document.
+
+	Timeouts, refused connections, gateway 5xx and an offline tunnel all say something
+	about the *endpoint*, not about whether this particular voucher is postable.
+	"""
+	return kind == ERROR_TRANSIENT
+
+
+def consumes_attempt_budget(kind: str) -> bool:
+	"""
+	Whether a failure of this kind should count against a document's attempt budget.
+
+	Only failures where Tally actually answered are counted. Letting an unreachable
+	tunnel burn through MAX_ATTEMPTS turns any outage longer than the backoff window
+	(~5 hours) into a pile of permanently Failed rows that each need a manual retry.
+	"""
+	return not is_endpoint_failure(kind)
+
+
 def next_retry_datetime(attempts: int):
 	"""Exponential-ish backoff from RETRY_BACKOFF_MINUTES based on attempt count."""
 	idx = max(0, min(attempts - 1, len(RETRY_BACKOFF_MINUTES) - 1))
 	minutes = RETRY_BACKOFF_MINUTES[idx]
 	return now_datetime() + timedelta(minutes=minutes)
+
+
+def endpoint_retry_datetime():
+	"""Fixed cadence for rows waiting on an unreachable gateway."""
+	return now_datetime() + timedelta(minutes=ENDPOINT_DOWN_RETRY_MINUTES)
 
 
 def should_give_up(attempts: int) -> bool:

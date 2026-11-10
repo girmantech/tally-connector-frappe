@@ -1,0 +1,87 @@
+{
+ "actions": [],
+ "creation": "2026-11-01 16:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "logged_on",
+  "operation",
+  "result",
+  "message",
+  "section_xml",
+  "request_xml",
+  "column_break_xml",
+  "response_xml"
+ ],
+ "fields": [
+  {
+   "fieldname": "logged_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "When",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operation",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Operation",
+   "options": "Create\nAlter\nCancel",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Result",
+   "options": "Queued\nSynced\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "message",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Message",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_xml",
+   "fieldtype": "Section Break",
+   "label": "XML"
+  },
+  {
+   "fieldname": "request_xml",
+   "fieldtype": "Code",
+   "label": "Request XML",
+   "options": "XML",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_xml",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "response_xml",
+   "fieldtype": "Code",
+   "label": "Response XML",
+   "options": "XML",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-11-01 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tally Connector",
+ "name": "Tally Sync Event",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

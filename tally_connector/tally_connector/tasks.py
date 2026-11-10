@@ -11,6 +11,7 @@ import frappe
 from frappe.utils import add_days, now_datetime
 
 from tally_connector.tally_connector.sync import circuit
+from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.outbox import (
 	enqueue_process_sync_log,
 	get_settings,
@@ -177,6 +178,14 @@ def purge_synced_xml():
 			update_modified=False,
 		)
 
+	# The history rows keep who/when/result forever; only their XML is trimmed with the parent's.
+	for row in [*synced, *failed]:
+		frappe.db.sql(
+			"UPDATE `tabTally Sync Event` SET request_xml = '', response_xml = '' "
+			"WHERE parenttype = 'Tally Sync Log' AND parent = %s",
+			row.name,
+		)
+
 	if synced or failed:
 		frappe.db.commit()
 
@@ -188,8 +197,12 @@ def discover_tally_masters():
 		return
 	from tally_connector.tally_connector.sync.discovery import run_discovery
 
-	try:
-		run_discovery(settings)
-		frappe.db.commit()
-	except Exception:
-		frappe.log_error(title="Tally Connector: scheduled discovery failed")
+
+	def discover():
+		try:
+			run_discovery(settings)
+			frappe.db.commit()
+		except Exception:
+			frappe.log_error(title="Tally Connector: scheduled discovery failed")
+
+	routing.for_each(discover)

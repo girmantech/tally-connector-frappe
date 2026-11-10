@@ -12,7 +12,25 @@ frappe.ui.form.on("Tally Settings", {
 		if (!frm.is_new()) {
 			frm.add_custom_button(__("Download Mapping CSV"), () => open_mapping_csv(), __("Tally"));
 			frm.add_custom_button(__("Import Mapping CSV"), () => prompt_mapping_csv_import(), __("Tally"));
+			frm.add_custom_button(__("Pull Payments from Tally"), () => pull_tally_payments(), __("Tally"));
 		}
+	},
+	fetch_tally_companies(frm) {
+		frappe.call({
+			method: "tally_connector.tally_connector.api.fetch_tally_companies",
+			args: {
+				existing_rows: frm.doc.tally_companies || [],
+				tally_base_url: frm.doc.tally_base_url,
+			},
+			freeze: true,
+			freeze_message: __("Listing companies loaded in Tally..."),
+			callback(r) {
+				frm.reload_doc();
+				if (r.message && r.message.message) {
+					frappe.show_alert({ message: r.message.message, indicator: "green" }, 7);
+				}
+			},
+		});
 	},
 	test_connection(frm) {
 		frappe.call({
@@ -27,11 +45,13 @@ frappe.ui.form.on("Tally Settings", {
 				if (!r.message) {
 					return;
 				}
+				// The server already persisted connection_status via set_single_value;
+				// reload instead of frm.set_value so a read-only probe doesn't leave the
+				// form "Not Saved" for a value the user never typed.
+				frm.reload_doc();
 				if (r.message.success) {
-					frm.set_value("connection_status", r.message.message);
 					frappe.show_alert({ message: r.message.message, indicator: "green" }, 5);
 				} else {
-					frm.set_value("connection_status", __("Error: {0}", [r.message.message]));
 					frappe.show_alert({ message: r.message.message, indicator: "red" }, 7);
 				}
 			},
@@ -73,6 +93,38 @@ frappe.ui.form.on("Tally Settings", {
 		});
 	},
 });
+
+function pull_tally_payments() {
+	frappe.prompt(
+		[
+			{
+				fieldname: "from_date",
+				fieldtype: "Date",
+				label: __("From Date"),
+				description: __("Leave empty to continue from the last pull."),
+			},
+		],
+		(values) => {
+			frappe.call({
+				method: "tally_connector.tally_connector.api.pull_tally_payments",
+				args: { from_date: values.from_date || null },
+				freeze: true,
+				freeze_message: __("Reading payments from Tally..."),
+				callback(r) {
+					if (r.message && r.message.message) {
+						frappe.msgprint({
+							title: __("Tally Payments"),
+							message: r.message.message,
+							indicator: r.message.ok ? "green" : "orange",
+						});
+					}
+				},
+			});
+		},
+		__("Pull Payments from Tally"),
+		__("Pull")
+	);
+}
 
 function open_mapping_csv() {
 	frappe.call({

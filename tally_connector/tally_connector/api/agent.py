@@ -14,6 +14,7 @@ from tally_connector.tally_connector.sync.outbox import (
 	get_settings,
 	mark_failed,
 	mark_synced,
+	tally_ref,
 )
 
 AGENT_ROLES = ("Tally Agent", "System Manager")
@@ -87,12 +88,12 @@ def report_sync_result(
 		frappe.throw(_("Sync Log name is required."))
 
 	log_doc = frappe.get_doc("Tally Sync Log", log)
-	if log_doc.status == "Synced" and log_doc.tally_guid:
+	if log_doc.status == "Synced" and tally_ref(log_doc):
 		return {
 			"ok": True,
 			"skipped": True,
 			"status": "Synced",
-			"tally_guid": log_doc.tally_guid,
+			"tally_guid": tally_ref(log_doc),
 			"message": _("Already synced."),
 		}
 

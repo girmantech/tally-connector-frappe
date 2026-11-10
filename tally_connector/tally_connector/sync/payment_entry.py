@@ -7,210 +7,98 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from tally_connector.tally_connector.sync import documents
 from tally_connector.tally_connector.sync.outbox import (
 	MappingError,
-	abandon_pending_push,
 	already_synced,
-	enqueue_process_sync_log,
-	get_or_create_log,
-	get_settings,
-	is_connector_enabled,
-	mark_failed,
-	queue_cancel_push,
-	set_source_fields,
-	set_waiting_on,
+	payment_rule_document,
 	strip_copied_tally_identity,
 )
-from tally_connector.tally_connector.xml_builder import (
-	build_payment_voucher_xml,
-	build_voucher_cancel_xml,
-	make_remote_id,
-)
+from tally_connector.tally_connector.xml_builder import make_remote_id, payment_voucher
+
+DOCTYPE = "Payment Entry"
 
 
-def on_insert(doc, method=None):
-	"""Amend copies tally_guid onto the new PE; strip it so submit posts a new voucher."""
-	if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
-		return
-	try:
-		strip_copied_tally_identity(doc)
-	except Exception:
-		frappe.log_error(title="Tally Connector: Payment Entry insert identity strip failed")
+class PaymentEntryAdapter(documents.DocumentAdapter):
+	"""Works inline and tells the user. Dormant where payments are made in Tally."""
 
+	doctype = DOCTYPE
+	voucher_type_name = "Payment"
+	payload_key = "payment_entry"
+	run_in_background = False
+	alert_triggers = frozenset({"manual", "submit"})
+	alert_on_cancel = True
 
-def on_submit(doc, method=None):
-	if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
-		return
-	try:
-		sync_payment_entry(doc.name, trigger="submit")
-	except Exception:
-		frappe.log_error(title="Tally Connector: Payment Entry submit failed")
+	def rule_document(self, doc) -> str:
+		return payment_rule_document(doc.payment_type)
 
+	def before_sync(self, doc) -> None:
+		if doc.get("amended_from"):
+			strip_copied_tally_identity(doc)
 
-def on_cancel(doc, method=None):
-	if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
-		return
-	try:
-		cancel_payment_entry(doc.name)
-	except Exception:
-		frappe.log_error(title="Tally Connector: Payment Entry cancel failed")
-
-
-def cancel_payment_entry(name: str, trigger: str = "cancel") -> dict:
-	"""
-	Reflect an ERPNext cancellation in Tally.
-
-	Two distinct situations, and conflating them is how books diverge:
-
-	* Already in Tally -> queue an explicit cancel so the voucher is voided there too.
-	  Previously this only wrote a note, so a cancelled Payment Entry stayed live in Tally
-	  forever with nothing flagging the disagreement.
-	* Queued but never delivered -> abandon the push. Otherwise the create still fires and
-	  Tally ends up with a voucher for a document ERPNext no longer has.
-	"""
-	settings = get_settings()
-	if not is_connector_enabled(settings):
-		return {"ok": False, "skipped": True, "error": "Connector disabled"}
-
-	guid = already_synced("Payment Entry", name)
-	if not guid:
-		log_name = abandon_pending_push("Payment Entry", name)
-		return {"ok": True, "abandoned": bool(log_name), "log_name": log_name}
-
-	remote_id = make_remote_id(settings.tally_company, name)
-	# Cancel by MASTERID (= LASTVCHID we stored as tally_guid). That is the proven
-	# shape from tally_erpnext; REMOTEID alone is unproven for cancel.
-	cancel_xml = build_voucher_cancel_xml(
-		company=settings.tally_company,
-		master_id=guid,
-		remote_id=remote_id,
-	)
-	payload = {
-		"operation": "cancel",
-		"payment_entry": name,
-		"company": settings.tally_company,
-		"remote_id": remote_id,
-		"tally_guid": guid,
-		"master_id": guid,
-	}
-
-	log_name = queue_cancel_push(
-		reference_doctype="Payment Entry",
-		reference_name=name,
-		cancel_xml=cancel_xml,
-		payload=payload,
-	)
-	if not log_name:
-		return {"ok": False, "error": "No Sync Log found to cancel against"}
-
-	set_source_fields("Payment Entry", name, "Pending", guid=guid)
-	frappe.db.commit()
-	enqueue_process_sync_log(log_name, force=trigger == "manual", job_suffix="cancel")
-
-	msg = _("Queued Tally cancellation. Open Sync Log {0} (same row as the original push).").format(
-		log_name
-	)
-	if trigger in {"manual", "cancel"}:
-		frappe.msgprint(msg, indicator="blue", alert=True)
-	return {"ok": True, "status": "Pending", "log_name": log_name, "message": msg}
-
-
-def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
-	"""Create/reuse outbox row and enqueue Direct Push (LAN or tunnel)."""
-	pe = frappe.get_doc("Payment Entry", name)
-	if pe.get("amended_from"):
-		strip_copied_tally_identity(pe)
-	settings = get_settings()
-
-	if not is_connector_enabled(settings):
-		if trigger == "manual":
-			frappe.throw(_("Enable Tally Connector in Tally Settings first."))
-		return {"ok": False, "skipped": True, "error": "Connector disabled"}
-
-	guid = already_synced("Payment Entry", pe.name)
-	if guid:
-		return {
-			"ok": True,
-			"skipped": True,
-			"status": "Synced",
-			"tally_guid": guid,
-			"message": _("Already synced to Tally. Duplicate voucher was not created."),
-		}
-
-	try:
-		payload = build_payment_payload(pe, settings)
-		request_xml = build_payment_voucher_xml(
-			company=payload["company"],
+	def build(self, doc, settings) -> documents.Built:
+		payload = build_payment_payload(doc, settings)
+		payload = {**payload, "voucher_type": self.voucher_type(settings, doc)}
+		voucher = payment_voucher(
 			date=payload["date"],
 			party_ledger=payload["party_ledger"],
 			cash_ledger=payload["cash_ledger"],
 			amount=payload["amount"],
 			narration=payload["narration"],
 			remote_id=payload["remote_id"],
+			voucher_type=payload["voucher_type"],
 		)
-	except MappingError as exc:
-		error = str(exc)
-		log_name = get_or_create_log(
-			reference_doctype="Payment Entry",
-			reference_name=pe.name,
-			payload={"payment_entry": pe.name, "error": error},
-			request_xml="",
-		)
-		mark_failed(log_name, error, notify=True)
-		if trigger == "manual":
-			frappe.throw(error)
+		return documents.Built(payload, voucher)
+
+	def on_mapping_failed(self, doc, error: str) -> None:
 		frappe.msgprint(
 			_("Payment Entry submitted, but Tally mapping failed: {0}").format(error),
 			indicator="orange",
 			alert=True,
 		)
-		return {"ok": False, "status": "Failed", "error": error, "log_name": log_name}
 
-	log_name = get_or_create_log(
-		reference_doctype="Payment Entry",
-		reference_name=pe.name,
-		payload=payload,
-		request_xml=request_xml,
-	)
-	set_source_fields("Payment Entry", pe.name, "Pending")
-	frappe.db.commit()
-
-	waiting_on = payload.get("waiting_on_sync_log") or ""
-	if waiting_on:
-		msg = _(
+	def waiting_message(self, doc) -> str:
+		return _(
 			"Payment Entry queued. Waiting for {0} {1} to sync to Tally first -- "
 			"will push automatically once that completes."
-		).format(pe.party_type, pe.party)
-		set_waiting_on(log_name, waiting_on, message=msg)
-		if trigger in {"manual", "submit"}:
-			frappe.msgprint(msg, indicator="blue", alert=True)
-		return {
-			"ok": True,
-			"status": "Pending",
-			"log_name": log_name,
-			"message": msg,
-			"waiting_on_sync_log": waiting_on,
-		}
+		).format(doc.party_type, doc.party)
 
-	enqueue_process_sync_log(log_name, force=trigger == "manual")
-	msg = _("Queued for Tally sync. Sync Log {0} is Pending.").format(log_name)
-	if trigger == "manual":
-		frappe.msgprint(msg, indicator="blue", alert=True)
-	elif trigger == "submit":
-		frappe.msgprint(msg, indicator="blue", alert=True)
 
-	return {
-		"ok": True,
-		"status": "Pending",
-		"log_name": log_name,
-		"message": msg,
-		"queued": True,
-	}
+# hooks.py points here; kept as names so hooks.py stays untouched.
+on_insert = documents.on_insert
+on_submit = documents.on_submit
+on_cancel = documents.on_cancel
+
+
+def _has_inbound_origin(name: str) -> bool:
+	"""True if this Payment Entry was created by the Tally-to-ERPNext payment import."""
+	return bool(
+		frappe.db.exists(
+			"Tally Sync Log",
+			{"direction": "Tally to ERPNext", "reference_doctype": "Payment Entry", "reference_name": name},
+		)
+	)
+
+
+def sync_payment_entry(name: str, trigger: str = "manual") -> dict:
+	"""Create/reuse outbox row and enqueue Direct Push (LAN or tunnel)."""
+	return documents.sync_document(DOCTYPE, name, trigger=trigger)
+
+
+def cancel_payment_entry(name: str, trigger: str = "cancel") -> dict:
+	return documents.cancel_document(DOCTYPE, name, trigger=trigger)
 
 
 def build_payment_payload(pe, settings) -> dict:
 	if pe.docstatus != 1:
 		raise MappingError(_("Submit the Payment Entry before syncing to Tally."))
+	if _has_inbound_origin(pe.name):
+		raise MappingError(
+			_(
+				"This Payment Entry was created from a Tally payment voucher. Pushing it back "
+				"to Tally would create a duplicate voucher there."
+			)
+		)
 	if pe.payment_type != "Pay":
 		raise MappingError(
 			_("Milestone A only posts Payment vouchers. Use Payment Type = Pay (not {0}).").format(
@@ -276,7 +164,7 @@ def assert_company_mapped(erp_company: str, settings):
 	invisible from ERPNext and expensive to unwind, so it fails closed here.
 
 	This is the guard, not the feature. Per-company Tally Company Profile records are
-	Phase 1 (roadmap 6); until then a site can serve exactly one ERPNext company.
+	Step B4 (per-company routing); until then a site can serve exactly one ERPNext company.
 	"""
 	tally_company = (settings.tally_company or "").strip()
 	if not tally_company:

@@ -20,6 +20,10 @@ class TallyLedgerMap(Document):
 	def _assert_tally_ledger_unique(self):
 		if self.status != "Mapped" or not (self.tally_ledger_name or "").strip():
 			return
+		# Several ERPNext accounts (e.g. SRBNB, COGS) legitimately post to one Tally ledger like "Purchase".
+		# Parties stay one-to-one: inbound payments resolve the Supplier from the ledger.
+		if self.erp_doctype == "Account":
+			return
 		taken = frappe.db.get_value(
 			"Tally Ledger Map",
 			{

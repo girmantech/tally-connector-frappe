@@ -18,7 +18,8 @@ def notify_sync_failure(log_name: str, error: str):
 
 		log = frappe.get_doc("Tally Sync Log", log_name)
 		link = get_url_to_form("Tally Sync Log", log_name)
-		subject = _("Tally sync failed: {0} {1}").format(log.reference_doctype, log.reference_name)
+		subject_ref = log.reference_name or _("Tally voucher {0}").format(log.tally_masterid or log.tally_guid or "")
+		subject = _("Tally sync failed: {0} {1}").format(log.reference_doctype, subject_ref)
 		# Never include tunnel secrets / auth header values
 		message = _(
 			"<p>Tally sync failed for <b>{0}</b> <b>{1}</b>.</p>"
@@ -27,7 +28,7 @@ def notify_sync_failure(log_name: str, error: str):
 			"<p>Check Tally Settings (URL, tunnel auth) and that Tally + tunnel are running.</p>"
 		).format(
 			frappe.utils.escape_html(log.reference_doctype),
-			frappe.utils.escape_html(log.reference_name),
+			frappe.utils.escape_html(subject_ref),
 			link,
 			frappe.utils.escape_html(log_name),
 			frappe.utils.escape_html((error or "")[:500]),
@@ -42,6 +43,48 @@ def notify_sync_failure(log_name: str, error: str):
 		)
 	except Exception:
 		frappe.log_error(title="Tally Connector: notify_sync_failure failed")
+
+
+def notify_tally_change(log_name: str, change: str):
+	"""A voucher we already imported was edited or cancelled in Tally. The Payment Entry is untouched."""
+	try:
+		recipients = _manager_emails()
+		if not recipients:
+			return
+
+		log = frappe.get_doc("Tally Sync Log", log_name)
+		payload = frappe.parse_json(log.payload or "{}") or {}
+		voucher = payload.get("voucher_number") or log.tally_guid
+		pe_ref = log.reference_name or ""
+		subject = _("Tally payment {0}: voucher {1}").format(_(change), voucher)
+		pe_link = (
+			'<a href="{0}">{1}</a>'.format(get_url_to_form("Payment Entry", pe_ref), frappe.utils.escape_html(pe_ref))
+			if pe_ref
+			else _("(none)")
+		)
+		message = (
+			_("<p>Payment voucher <b>{0}</b> was changed in Tally after it was imported: <b>{1}</b>.</p>").format(
+				frappe.utils.escape_html(voucher), frappe.utils.escape_html(_(change))
+			)
+			+ _("<p>Payment Entry: {0}</p>").format(pe_link)
+			+ _("<p>Sync Log: <a href=\"{0}\">{1}</a></p>").format(
+				get_url_to_form("Tally Sync Log", log_name), frappe.utils.escape_html(log_name)
+			)
+			+ _(
+				"<p>The Payment Entry has <b>not</b> been changed. Check it against Tally and cancel or amend it "
+				"if needed, then clear <i>Changed in Tally</i> on the Sync Log.</p>"
+			)
+		)
+		frappe.sendmail(
+			recipients=recipients,
+			subject=subject,
+			message=message,
+			delayed=True,
+			reference_doctype="Tally Sync Log",
+			reference_name=log_name,
+		)
+	except Exception:
+		frappe.log_error(title="Tally Connector: notify_tally_change failed")
 
 
 def notify_endpoint_down(error: str, pending_count: int = 0):

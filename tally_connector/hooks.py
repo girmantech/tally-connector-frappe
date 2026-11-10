@@ -1,7 +1,7 @@
 app_name = "tally_connector"
 app_title = "Tally Connector"
 app_publisher = "GirmanTech"
-app_description = "Tally Connector"
+app_description = "Two-way sync between ERPNext and TallyPrime"
 app_email = "sanjay.malik@girmantech.com"
 app_license = "mit"
 
@@ -9,6 +9,15 @@ app_license = "mit"
 # ------------------
 
 required_apps = ["erpnext"]
+
+add_to_apps_screen = [
+	{
+		"name": "tally_connector",
+		"logo": "/assets/tally_connector/images/tally-connector.svg",
+		"title": "Tally Connector",
+		"route": "/desk/tally-connector",
+	}
+]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
@@ -44,9 +53,13 @@ required_apps = ["erpnext"]
 
 # include js in doctype views
 doctype_js = {
-	"Payment Entry": "public/js/payment_entry.js",
-	"Customer": "public/js/party.js",
-	"Supplier": "public/js/party.js",
+	"Payment Entry": ["public/js/tally_form.js", "public/js/payment_entry.js"],
+	"Customer": ["public/js/tally_form.js", "public/js/party.js"],
+	"Supplier": ["public/js/tally_form.js", "public/js/party.js"],
+	"UOM": ["public/js/tally_form.js", "public/js/uom.js"],
+	"Item Group": ["public/js/tally_form.js", "public/js/item_group.js"],
+	"Item": ["public/js/tally_form.js", "public/js/item.js"],
+	"Purchase Invoice": ["public/js/tally_form.js", "public/js/purchase_invoice.js"],
 }
 doctype_list_js = {
 	"Tally Ledger Map": "public/js/tally_ledger_map_list.js",
@@ -147,6 +160,11 @@ after_migrate = "tally_connector.install.after_migrate"
 # Hook on document methods and events
 
 doc_events = {
+	"Purchase Invoice": {
+		"after_insert": "tally_connector.tally_connector.sync.purchase_invoice.on_insert",
+		"on_submit": "tally_connector.tally_connector.sync.purchase_invoice.on_submit",
+		"on_cancel": "tally_connector.tally_connector.sync.purchase_invoice.on_cancel",
+	},
 	"Payment Entry": {
 		"after_insert": "tally_connector.tally_connector.sync.payment_entry.on_insert",
 		"on_submit": "tally_connector.tally_connector.sync.payment_entry.on_submit",
@@ -162,6 +180,18 @@ doc_events = {
 		"on_update": "tally_connector.tally_connector.sync.masters.on_update",
 		"on_trash": "tally_connector.tally_connector.sync.masters.on_trash",
 	},
+	"UOM": {
+		"after_insert": "tally_connector.tally_connector.sync.stock_masters.on_insert",
+		"on_update": "tally_connector.tally_connector.sync.stock_masters.on_update",
+	},
+	"Item Group": {
+		"after_insert": "tally_connector.tally_connector.sync.stock_masters.on_insert",
+		"on_update": "tally_connector.tally_connector.sync.stock_masters.on_update",
+	},
+	"Item": {
+		"after_insert": "tally_connector.tally_connector.sync.stock_masters.on_insert",
+		"on_update": "tally_connector.tally_connector.sync.stock_masters.on_update",
+	},
 }
 
 # Scheduled Tasks
@@ -172,6 +202,9 @@ scheduler_events = {
 		# Every 5 minutes — retry due Pending Sync Logs
 		"*/5 * * * *": [
 			"tally_connector.tally_connector.tasks.retry_due_sync_logs",
+		],
+		"*/10 * * * *": [
+			"tally_connector.tally_connector.sync.payment_inbound.poll_tally_payments",
 		],
 	},
 	"hourly": [

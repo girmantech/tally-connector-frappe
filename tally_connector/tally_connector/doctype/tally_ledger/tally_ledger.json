@@ -13,6 +13,8 @@
   "tally_guid",
   "is_billwise",
   "gstin",
+  "tax_type",
+  "gst_duty_head",
   "opening_balance",
   "is_present",
   "last_seen_on",
@@ -74,6 +76,18 @@
    "label": "GSTIN"
   },
   {
+   "fieldname": "tax_type",
+   "fieldtype": "Data",
+   "label": "Tax Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gst_duty_head",
+   "fieldtype": "Data",
+   "label": "GST Duty Head",
+   "read_only": 1
+  },
+  {
    "fieldname": "opening_balance",
    "fieldtype": "Float",
    "label": "Opening Balance",
@@ -108,7 +122,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-27 08:00:00.000000",
+ "modified": "2026-11-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Ledger",

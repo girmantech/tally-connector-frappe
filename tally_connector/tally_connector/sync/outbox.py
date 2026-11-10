@@ -8,6 +8,8 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from tally_connector.tally_connector.sync import circuit
+from tally_connector.tally_connector.sync import readback
+from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.errors import (
 	MAX_ATTEMPTS,
 	classify_failure,
@@ -25,6 +27,11 @@ from tally_connector.tally_connector.tally_client import (
 )
 
 DIRECTION_ERP_TO_TALLY = "ERPNext to Tally"
+DIRECTION_TALLY_TO_ERP = "Tally to ERPNext"
+# Documents that become a Tally voucher. For these the id Tally returns on import (LASTVCHID) is
+# the MASTERID and goes in Tally Sync Log.tally_masterid; for masters the id is a GUID found by
+# export and goes in tally_guid (A4).
+VOUCHER_DOCTYPES = ("Purchase Invoice", "Payment Entry")
 TALLY_IDENTITY_FIELDS = ("tally_sync_status", "tally_guid", "tally_last_error")
 
 
@@ -50,12 +57,64 @@ def _save_log(log):
 def get_settings():
 	if not frappe.db.exists("DocType", "Tally Settings"):
 		return None
-	return frappe.get_single("Tally Settings")
+	settings = frappe.get_single("Tally Settings")
+	connection = routing.active()
+	if connection:
+		# In memory only: Tally Settings is never saved from sync code.
+		settings.tally_company = connection.tally_company
+		settings.erpnext_company = connection.erpnext_company
+	return settings
 
 
 def is_connector_enabled(settings=None) -> bool:
 	settings = settings or get_settings()
 	return bool(settings and settings.enabled)
+
+
+def is_rule_enabled(document: str, direction: str, settings=None) -> bool:
+	"""Opt-in per connection: no enabled Sync Rule row for this document + direction means skip."""
+	settings = settings or get_settings()
+	if not is_connector_enabled(settings):
+		return False
+	for row in settings.get("sync_rules") or []:
+		if row.document == document and row.direction == direction and row.enabled:
+			return True
+	return False
+
+
+def tally_ref(log) -> str:
+	"""The id Tally needs to find this log's voucher or master: MASTERID, else the GUID (older rows)."""
+	return (log.get("tally_masterid") or log.get("tally_guid") or "").strip()
+
+
+def payment_rule_document(payment_type: str) -> str:
+	return "Payment Entry (Receive)" if payment_type == "Receive" else "Payment Entry (Pay)"
+
+
+def queue_dependency(doctype: str, name: str, sync_fn) -> str:
+	"""
+	Queue this master for Tally sync if it isn't already Synced, so a document that
+	references it (a Purchase Invoice's Item, an Item's Item Group/UOM) doesn't try to
+	post before Tally has the thing it points at.
+
+	``sync_fn`` is the master's own ``sync_x(name, trigger=...)`` entry point. Returns the
+	Sync Log to wait on, or "" if nothing needs waiting for. Raises MappingError only for a
+	local failure to even queue the push (bad settings, unsupported doctype) -- a genuine
+	Tally-side rejection surfaces later on the dependency's own Sync Log, which the caller
+	waits on via depends_on_logs.
+	"""
+	if not name or already_synced(doctype, name):
+		return ""
+	result = sync_fn(name, trigger="auto")
+	if not result.get("ok"):
+		raise MappingError(
+			_("Could not queue {0} {1} for Tally sync: {2}").format(
+				doctype, name, result.get("error") or _("unknown error")
+			)
+		)
+	if result.get("status") == "Pending":
+		return result.get("log_name") or ""
+	return ""
 
 
 def already_synced(reference_doctype: str, reference_name: str) -> str:
@@ -67,17 +126,19 @@ def already_synced(reference_doctype: str, reference_name: str) -> str:
 	different voucher and must be posted separately. The Sync Log is keyed by
 	reference_name, so it is the only safe identity.
 	"""
-	guid = frappe.db.get_value(
+	row = frappe.db.get_value(
 		"Tally Sync Log",
 		{
 			"reference_doctype": reference_doctype,
 			"reference_name": reference_name,
 			"direction": DIRECTION_ERP_TO_TALLY,
+			**routing.log_filter(),
 			"status": "Synced",
 		},
-		"tally_guid",
+		["tally_masterid", "tally_guid"],
+		as_dict=True,
 	)
-	return guid or ""
+	return tally_ref(row) if row else ""
 
 
 def _payload_operation(log) -> str:
@@ -88,6 +149,57 @@ def _payload_operation(log) -> str:
 	if not isinstance(data, dict):
 		return ""
 	return (data.get("operation") or "").strip().lower()
+
+
+def _guid_from_master_export(log, client, settings) -> str:
+	"""Unit / Stock Group Import often returns ALTERED=1 with no LASTMASTERID."""
+	try:
+		payload = frappe.parse_json(log.payload) or {}
+	except Exception:
+		payload = {}
+	if not isinstance(payload, dict):
+		payload = {}
+	company = (settings.tally_company or "").strip()
+	if not company:
+		return ""
+
+	if log.reference_doctype == "UOM":
+		unit_name = (payload.get("unit_name") or "").strip()
+		if not unit_name:
+			from tally_connector.tally_connector.xml_builder import tally_unit_symbol
+
+			unit_name = tally_unit_symbol(log.reference_name)
+		if not unit_name:
+			return ""
+		from tally_connector.tally_connector.sync.master_guid import lookup_unit_guid
+
+		return lookup_unit_guid(client, company, unit_name)
+
+	if log.reference_doctype == "Item Group":
+		group_name = (payload.get("group_name") or "").strip() or (log.reference_name or "").strip()
+		if not group_name:
+			return ""
+		from tally_connector.tally_connector.sync.master_guid import lookup_stock_group_guid
+
+		return lookup_stock_group_guid(client, company, group_name)
+
+	if log.reference_doctype in ("Customer", "Supplier"):
+		ledger_name = (payload.get("ledger_name") or "").strip()
+		if not ledger_name:
+			return ""
+		from tally_connector.tally_connector.sync.master_guid import lookup_ledger_guid
+
+		return lookup_ledger_guid(client, company, ledger_name)
+
+	if log.reference_doctype == "Item":
+		item_name = (payload.get("item_name") or "").strip() or (log.reference_name or "").strip()
+		if not item_name:
+			return ""
+		from tally_connector.tally_connector.sync.master_guid import lookup_stock_item_guid
+
+		return lookup_stock_item_guid(client, company, item_name)
+
+	return ""
 
 
 def strip_copied_tally_identity(doc) -> bool:
@@ -128,6 +240,7 @@ def get_or_create_log(
 			"reference_doctype": reference_doctype,
 			"reference_name": reference_name,
 			"direction": DIRECTION_ERP_TO_TALLY,
+			**routing.log_filter(),
 		},
 		"name",
 	)
@@ -146,6 +259,7 @@ def get_or_create_log(
 		log.response_xml = ""
 		log.next_retry_on = None
 		log.waiting_on_sync_log = ""
+		add_event(log, "Queued", request_xml=request_xml)
 		_save_log(log)
 		return log.name
 
@@ -162,6 +276,7 @@ def get_or_create_log(
 			"request_xml": request_xml,
 		}
 	)
+	add_event(log, "Queued", request_xml=request_xml)
 	log.flags.ignore_links = True
 	log.insert(ignore_permissions=True)
 	return log.name
@@ -180,18 +295,59 @@ def set_source_fields(doctype: str, name: str, status: str, guid: str = "", erro
 		frappe.db.set_value(doctype, name, values, update_modified=False)
 
 
+def add_event(log, result: str, *, operation: str = "", message: str = "", request_xml: str = "", response_xml: str = ""):
+	"""
+	Append one row to the log's history (A6, R8). The parent row stays the *current* state;
+	this keeps what was sent and what came back, so a cancel no longer destroys the create.
+	Call before saving the log. Rows are only ever added.
+	"""
+	if not log.meta.has_field("events"):
+		return
+	log.append(
+		"events",
+		{
+			"logged_on": now_datetime(),
+			"operation": operation or _event_operation(log, result),
+			"result": result,
+			"message": (message or "")[:1000],
+			"request_xml": request_xml or "",
+			"response_xml": response_xml or "",
+		},
+	)
+
+
+def _event_operation(log, result: str) -> str:
+	"""A queued push is a Cancel, an Alter (Tally already holds an id) or a Create. Its outcome carries the same word."""
+	if result != "Queued":
+		for event in reversed(log.get("events") or []):
+			if event.result == "Queued":
+				return event.operation
+	if _payload_operation(log) == "cancel":
+		return "Cancel"
+	return "Alter" if tally_ref(log) else "Create"
+
+
 def _set_last_result(log, text: str = ""):
 	if log.meta.has_field("last_result"):
 		log.last_result = (text or "")[:1000]
 
 
-def mark_synced(log_name: str, guid: str, response_xml: str = ""):
+def mark_synced(log_name: str, guid: str, response_xml: str = "", *, readback_result=None):
 	guid = (guid or "").strip()
 	if not guid:
 		frappe.throw(_("Cannot mark Synced without a real Tally voucher id (LASTVCHID)."))
 	log = frappe.get_doc("Tally Sync Log", log_name)
 	log.status = "Synced"
-	log.tally_guid = guid
+	add_event(log, "Synced", response_xml=response_xml)
+	if log.reference_doctype in VOUCHER_DOCTYPES:
+		log.tally_masterid = guid
+		shape = readback_result.shape if readback_result else None
+		if shape and shape.guid:
+			# Filled by the read-back (A4.2): the real GUID and Tally's change counter now.
+			log.tally_guid = shape.guid
+			log.tally_alter_id = shape.alter_id
+	else:
+		log.tally_guid = guid
 	log.error_message = ""
 	log.response_xml = response_xml
 	log.synced_on = now_datetime()
@@ -211,6 +367,7 @@ def mark_failed(log_name: str, error: str, response_xml: str = "", *, notify: bo
 	log = frappe.get_doc("Tally Sync Log", log_name)
 	log.status = "Failed"
 	log.error_message = (error or "Tally sync failed")[:1000]
+	add_event(log, "Failed", message=log.error_message, response_xml=response_xml)
 	log.response_xml = response_xml
 	log.next_retry_on = None
 	_set_last_result(log, "")
@@ -219,7 +376,7 @@ def mark_failed(log_name: str, error: str, response_xml: str = "", *, notify: bo
 		log.reference_doctype,
 		log.reference_name,
 		"Failed",
-		guid=log.tally_guid,
+		guid=tally_ref(log),
 		error=log.error_message,
 	)
 	frappe.db.commit()
@@ -300,7 +457,7 @@ def hold_for_endpoint(log_name: str, error: str, response_xml: str = ""):
 		log.reference_doctype,
 		log.reference_name,
 		"Pending",
-		guid=log.tally_guid,
+		guid=tally_ref(log),
 		error=log.error_message,
 	)
 	frappe.db.commit()
@@ -423,6 +580,7 @@ def _acquire_push_lock(company: str, timeout: int = 180):
 	return None
 
 
+@routing.routed_by_log
 def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 	"""
 	Background worker: POST Sync Log XML to Tally (LAN or tunnel).
@@ -437,8 +595,12 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 		return result
 
 	log = frappe.get_doc("Tally Sync Log", log_name)
-	if log.status == "Synced" and log.tally_guid:
-		return TallyResponse(ok=True, raw="", guid=log.tally_guid)
+	if log.status == "Synced" and tally_ref(log):
+		return TallyResponse(ok=True, raw="", guid=tally_ref(log))
+
+	# Failed rows (incl. abandoned after an ERPNext cancel) are re-armed only by a sync call, never pushed as-is.
+	if log.status == "Failed":
+		return TallyResponse(ok=False, raw="", error=log.error_message or "", error_kind=ERROR_PERMANENT)
 
 	if log.waiting_on_sync_log:
 		blocking_status = frappe.db.get_value("Tally Sync Log", log.waiting_on_sync_log, "status")
@@ -475,6 +637,29 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 				error=_("Waiting for a linked master to sync to Tally first."),
 				error_kind=ERROR_TRANSIENT,
 			)
+
+	pending_dep, failed_dep = _unresolved_dependencies(log)
+	if failed_dep:
+		blocking_error = frappe.db.get_value("Tally Sync Log", failed_dep, "error_message") or _("unknown error")
+		mark_failed(
+			log_name,
+			_("Blocked by {0}, which failed to sync to Tally: {1}").format(failed_dep, blocking_error),
+			notify=True,
+		)
+		return TallyResponse(
+			ok=False,
+			raw="",
+			error=_("Linked master failed to sync; this row cannot proceed."),
+			error_kind=ERROR_PERMANENT,
+		)
+	if pending_dep:
+		set_waiting_on(log_name, pending_dep)
+		return TallyResponse(
+			ok=False,
+			raw="",
+			error=_("Waiting for a linked master to sync to Tally first."),
+			error_kind=ERROR_TRANSIENT,
+		)
 
 	if not log.request_xml:
 		result = TallyResponse(ok=False, raw="", error=_("Sync Log has no request XML"), error_kind=ERROR_PERMANENT)
@@ -516,16 +701,65 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 		frappe.db.commit()
 
 		client = TallyClient.from_settings(settings)
+		operation = _payload_operation(log)
+		is_voucher = log.reference_doctype in VOUCHER_DOCTYPES
+		known_masterid = (log.tally_masterid or "").strip()
+
+		# A Retry of a voucher Tally may already hold (A4.2): look before posting, so a voucher that
+		# exists but did not pass the check is never created a second time. A match is simply done;
+		# a mismatch is posted again with the same REMOTEID, which Tally alters in place (A4.1).
+		if is_voucher and operation != "cancel" and known_masterid:
+			earlier = readback.read_back(client, company, known_masterid, log.request_xml)
+			if earlier.state == readback.MATCH:
+				on_endpoint_reachable()
+				mark_synced(log_name, known_masterid, response_xml=log.response_xml or "", readback_result=earlier)
+				return TallyResponse(ok=True, raw="", guid=known_masterid)
+			if earlier.state == readback.UNAVAILABLE:
+				return _hold_unverified(log_name, known_masterid, earlier)
+
 		result = client.post_xml(log.request_xml)
 
-		if result.ok and result.guid:
+		guid = (result.guid or "").strip()
+		if guid in {"0", "0.0"}:
+			guid = ""
+		if result.ok and not guid:
+			guid = _guid_from_master_export(log, client, settings)
+
+		verified = None
+		if result.ok and guid and is_voucher:
+			if known_masterid and operation != "cancel" and result.created and guid != known_masterid:
+				# REMOTEID should have made Tally alter voucher `known_masterid`. A second one appeared.
+				result.ok = False
+				result.error = _(
+					"Tally created a new voucher (id {0}) although this document already has voucher {1}. "
+					"Cancel one of them in Tally."
+				).format(guid, known_masterid)
+				result.error_kind = ERROR_PERMANENT
+			else:
+				if operation != "cancel":
+					# Remember the id even if the check below cannot finish.
+					log.db_set("tally_masterid", guid, update_modified=False)
+				verified = readback.read_back(
+					client, company, guid, log.request_xml, cancelled=operation == "cancel"
+				)
+				if verified.state == readback.UNAVAILABLE:
+					return _hold_unverified(log_name, guid, verified, response_xml=result.raw)
+				if verified.state != readback.MATCH:
+					result.ok = False
+					result.error = _(
+						"Tally accepted the voucher (id {0}) but what it holds is not what was sent: {1}. "
+						"Fix the cause, then Retry; the voucher in Tally is altered, not created again."
+					).format(guid, verified.message())
+					result.error_kind = ERROR_PERMANENT
+
+		if result.ok and guid:
 			on_endpoint_reachable()
-			mark_synced(log_name, result.guid, response_xml=result.raw)
+			mark_synced(log_name, guid, response_xml=result.raw, readback_result=verified)
 			return result
 
-		if result.ok and not result.guid:
+		if result.ok and not guid:
 			result.ok = False
-			result.error = _("Tally accepted the voucher but did not return LASTVCHID.")
+			result.error = _("Tally accepted the document but did not return an id (LASTVCHID / GUID).")
 			result.error_kind = ERROR_PERMANENT
 
 		kind = classify_failure(result)
@@ -557,6 +791,43 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 			pass
 
 
+def _hold_unverified(log_name: str, masterid: str, attempt, response_xml: str = "") -> TallyResponse:
+	"""
+	The voucher may be in Tally but could not be read back. Hold the row without spending an
+	attempt; the id is kept so the next run reads it back instead of posting again.
+	"""
+	error = _("Voucher {0} is in Tally but could not be checked yet: {1}").format(
+		masterid, attempt.detail or _("no usable answer")
+	)
+	if attempt.transient:
+		on_endpoint_unreachable(error)
+	hold_for_endpoint(log_name, error, response_xml=response_xml)
+	return TallyResponse(ok=False, raw="", error=error, error_kind=ERROR_TRANSIENT)
+
+
+def _unresolved_dependencies(log) -> tuple[str, str]:
+	"""
+	(first still-pending, first failed) among payload["depends_on_logs"].
+
+	waiting_on_sync_log holds a single blocker; a transaction that needs several masters
+	lists them all here and waits on them one at a time.
+	"""
+	try:
+		payload = frappe.parse_json(log.payload) or {}
+	except Exception:
+		return "", ""
+	if not isinstance(payload, dict):
+		return "", ""
+	for dep in payload.get("depends_on_logs") or []:
+		status = frappe.db.get_value("Tally Sync Log", dep, "status")
+		if not status or status == "Synced":
+			continue
+		if status == "Failed":
+			return "", dep
+		return dep, ""
+	return "", ""
+
+
 def process_direct_push(log_name: str, force: bool = False) -> TallyResponse:
 	"""Alias kept for older call sites / agent docs."""
 	return process_sync_log(log_name, force=force)
@@ -570,6 +841,7 @@ def find_log(reference_doctype: str, reference_name: str) -> str:
 				"reference_doctype": reference_doctype,
 				"reference_name": reference_name,
 				"direction": DIRECTION_ERP_TO_TALLY,
+				**routing.log_filter(),
 			},
 			"name",
 		)
@@ -590,9 +862,8 @@ def queue_cancel_push(
 	The row is reused rather than a second one created, because a Sync Log row models the
 	*current sync state* of a document, and "cancelled in Tally" is a state of the same
 	document. The cost is that the original create XML is overwritten, so the create and
-	the cancel are not both retained. That is the audit-trail weakness the Phase 1
-	state/event split fixes (roadmap 2.8); doing it properly here would mean the schema
-	change this phase deliberately avoids.
+	the cancel are not both retained. That is the audit-trail weakness step A6
+	(append-only Sync Log history) fixes.
 	"""
 	log_name = find_log(reference_doctype, reference_name)
 	if not log_name:
@@ -602,6 +873,7 @@ def queue_cancel_push(
 	log.status = "Pending"
 	log.request_xml = cancel_xml
 	log.payload = frappe.as_json(payload, indent=2)
+	add_event(log, "Queued", request_xml=cancel_xml)
 	log.response_xml = ""
 	log.error_message = ""
 	log.attempts = 0
@@ -635,6 +907,7 @@ def abandon_pending_push(reference_doctype: str, reference_name: str) -> str:
 	log.status = "Failed"
 	log.error_message = message[:1000]
 	log.next_retry_on = None
+	add_event(log, "Failed", message=log.error_message)
 	_save_log(log)
 	set_source_fields(reference_doctype, reference_name, "Failed", error=message)
 	frappe.db.commit()

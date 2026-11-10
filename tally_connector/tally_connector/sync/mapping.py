@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 import frappe
 from frappe import _
@@ -21,6 +22,10 @@ from tally_connector.tally_connector.sync.outbox import MappingError, get_settin
 from tally_connector.tally_connector.xml_reader import LedgerRecord
 
 PROTECTED_SOURCES = frozenset({"Manual", "CSV Import", "Created by Connector"})
+
+TAX_GROUP = "Duties & Taxes"
+# India Compliance's GST type -> the GSTDUTYHEAD Tally stores, as read from POC (verified on TallyPrime).
+GST_DUTY_HEADS = {"cgst": "CGST", "sgst": "SGST/UTGST", "igst": "IGST"}
 
 
 def make_unique_key(*parts: str) -> str:
@@ -54,6 +59,110 @@ def get_mapped_ledger_name(doctype: str, name: str, tally_company: str | None = 
 			"tally_ledger_name",
 		)
 		or ""
+	)
+
+
+def ledger_group_chain(tally_company: str, ledger_name: str) -> list[str] | None:
+	"""Ledger's parent group and its ancestors, from the discovery mirror. None if the ledger is not mirrored."""
+	parent = frappe.db.get_value(
+		"Tally Ledger", {"tally_company": tally_company, "ledger_name": ledger_name}, "parent_group"
+	)
+	if parent is None:
+		return None
+	chain: list[str] = []
+	while parent and parent not in chain:
+		chain.append(parent)
+		# Top-level groups report their parent as "\x04 Primary", which is not a mirrored group.
+		parent = frappe.db.get_value(
+			"Tally Group", {"tally_company": tally_company, "group_name": parent}, "parent_group"
+		)
+	return chain
+
+
+def assert_gst_ledgers(rows: list[tuple[str, str, str]], tally_company: str) -> None:
+	"""
+	Each GST tax row must reach a Tally ledger under Duties & Taxes of the same duty.
+	Tally accepts a voucher with CGST on an IGST or expense ledger, and the return is then wrong.
+
+	rows: (gst_tax_type, account, ledger). A row with no gst_tax_type is not GST to ERPNext
+	(freight, TDS, or India Compliance not in use) and is not checked.
+	"""
+	for gst_tax_type, account, ledger in rows:
+		tax = re.sub(r"_(rcm|refund)$", "", gst_tax_type or "")
+		if not tax:
+			continue
+		values = frappe.db.get_value(
+			"Tally Ledger", {"tally_company": tally_company, "ledger_name": ledger}, ["tax_type", "gst_duty_head"]
+		)
+		chain = ledger_group_chain(tally_company, ledger)
+		if not values or not values[0] or chain is None:
+			raise MappingError(
+				_(
+					"Tally ledger '{0}' (mapped from {1}) has no tax details in the ledger mirror. "
+					"Run Discover Ledgers in Tally Settings."
+				).format(ledger, account)
+			)
+		if TAX_GROUP not in chain:
+			raise MappingError(
+				_("{0} is GST, so its Tally ledger must be under {1}: '{2}' is under {3}.").format(
+					account, TAX_GROUP, ledger, chain[0] if chain else "?"
+				)
+			)
+		head = values[1] or ""
+		# Cess: no cess ledger on POC yet, so its exact GSTDUTYHEAD text is not known (verified on TallyPrime).
+		matches = "cess" in head.casefold() if tax.startswith("cess") else head == GST_DUTY_HEADS.get(tax, head)
+		if not matches:
+			raise MappingError(
+				_("{0} is {1}, but its Tally ledger '{2}' has GST duty head '{3}'.").format(
+					account, tax.upper(), ledger, head or _("none")
+				)
+			)
+
+
+def get_mapped_godown(warehouse: str, tally_company: str | None = None) -> str:
+	"""The Tally godown a Warehouse maps to, or "" when no row exists ."""
+	company = tally_company or tally_company_from_settings()
+	return (
+		frappe.db.get_value(
+			"Tally Godown Map", {"tally_company": company, "warehouse": warehouse}, "tally_godown_name"
+		)
+		or ""
+	)
+
+
+def resolve_godown(warehouse: str, tally_company: str) -> str:
+	"""
+	The godown for a stock line. "" means the default godown.
+
+	A company with no Godown Map rows has not started mapping, so its vouchers stay as they
+	were. Once it has rows, a Warehouse without one is refused: guessing would put stock in
+	the wrong godown with no error from Tally.
+	"""
+	if not warehouse:
+		return ""
+	godown = get_mapped_godown(warehouse, tally_company)
+	if godown:
+		return godown
+	if frappe.db.exists("Tally Godown Map", {"tally_company": tally_company}):
+		raise MappingError(
+			_("Warehouse {0} is not mapped to a Tally godown. Add it in Tally Godown Map.").format(warehouse)
+		)
+	return ""
+
+
+def get_mapped_erp_names(erp_doctype: str, tally_ledger_name: str, tally_company: str) -> list[str]:
+	"""Reverse of get_mapped_ledger_name: ERPNext records Mapped to this Tally ledger."""
+	if not tally_ledger_name:
+		return []
+	return frappe.get_all(
+		"Tally Ledger Map",
+		filters={
+			"tally_company": tally_company,
+			"erp_doctype": erp_doctype,
+			"tally_ledger_name": tally_ledger_name,
+			"status": MAPPED,
+		},
+		pluck="erp_name",
 	)
 
 

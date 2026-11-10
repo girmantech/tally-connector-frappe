@@ -4,6 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "tab_connection",
   "enabled",
   "column_break_status",
   "test_connection",
@@ -12,31 +13,51 @@
   "connection_section",
   "tally_base_url",
   "request_timeout_sec",
-  "column_break_company",
-  "tally_company",
-  "erpnext_company",
+  "column_break_retention",
   "xml_retention_days",
-  "masters_section",
+  "tunnel_auth_section",
+  "auth_type",
+  "column_break_auth_1",
+  "basic_auth_username",
+  "basic_auth_password",
+  "tunnel_auth_header_name",
+  "tunnel_auth_header_value",
+  "column_break_auth_2",
+  "tunnel_auth_header_name_2",
+  "tunnel_auth_header_value_2",
+  "tab_companies",
+  "fetch_tally_companies",
+  "tally_companies",
+  "tab_documents",
+  "sync_rules",
+  "inbound_payments_from",
+  "tab_status",
+  "pull_cursors",
+  "tab_masters",
   "tally_supplier_parent",
   "tally_customer_parent",
+  "tally_purchase_parent",
+  "tally_sales_parent",
+  "gst_applicable_from",
   "discovery_section",
   "discover_ledgers",
   "auto_match_ledgers",
   "column_break_discovery",
   "last_discovery_on",
   "last_discovery_status",
-  "tunnel_auth_section",
-  "tunnel_auth_header_name",
-  "tunnel_auth_header_value",
-  "column_break_auth_2",
-  "tunnel_auth_header_name_2",
-  "tunnel_auth_header_value_2",
   "legacy_section",
+  "tally_company",
+  "erpnext_company",
   "connection_mode",
   "host",
   "port"
  ],
  "fields": [
+  {
+   "fieldname": "tab_connection",
+   "fieldtype": "Tab Break",
+   "label": "Connection"
+  },
   {
    "default": "0",
    "fieldname": "enabled",
@@ -84,22 +105,8 @@
    "label": "Request Timeout (sec)"
   },
   {
-   "fieldname": "column_break_company",
+   "fieldname": "column_break_retention",
    "fieldtype": "Column Break"
-  },
-  {
-   "description": "Exact company name as shown in the Tally title bar (SVCURRENTCOMPANY).",
-   "fieldname": "tally_company",
-   "fieldtype": "Data",
-   "label": "Tally Company Name",
-   "mandatory_depends_on": "eval:doc.enabled"
-  },
-  {
-   "description": "Which ERPNext company maps to the Tally company above. Required when this site has more than one company, so documents cannot post into the wrong company's books.",
-   "fieldname": "erpnext_company",
-   "fieldtype": "Link",
-   "label": "ERPNext Company",
-   "options": "Company"
   },
   {
    "default": "30",
@@ -109,9 +116,121 @@
    "label": "XML Retention Days (Synced)"
   },
   {
-   "fieldname": "masters_section",
+   "fieldname": "tunnel_auth_section",
    "fieldtype": "Section Break",
-   "label": "Party Ledger Parents"
+   "label": "Tunnel Edge Auth"
+  },
+  {
+   "default": "Custom Header",
+   "description": "Basic Auth: enter a plain username/password (e.g. ngrok --basic-auth). Custom Header: for Cloudflare Access or similar.",
+   "fieldname": "auth_type",
+   "fieldtype": "Select",
+   "label": "Auth Type",
+   "options": "Custom Header\nBasic Auth"
+  },
+  {
+   "fieldname": "column_break_auth_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Basic Auth\"",
+   "fieldname": "basic_auth_username",
+   "fieldtype": "Data",
+   "label": "Username"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Basic Auth\"",
+   "fieldname": "basic_auth_password",
+   "fieldtype": "Password",
+   "label": "Password"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
+   "description": "e.g. Authorization or CF-Access-Client-Id",
+   "fieldname": "tunnel_auth_header_name",
+   "fieldtype": "Data",
+   "label": "Auth Header Name"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
+   "fieldname": "tunnel_auth_header_value",
+   "fieldtype": "Password",
+   "label": "Auth Header Value"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
+   "fieldname": "column_break_auth_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
+   "description": "Optional second header (e.g. CF-Access-Client-Secret or ngrok-skip-browser-warning)",
+   "fieldname": "tunnel_auth_header_name_2",
+   "fieldtype": "Data",
+   "label": "Auth Header Name 2"
+  },
+  {
+   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
+   "fieldname": "tunnel_auth_header_value_2",
+   "fieldtype": "Password",
+   "label": "Auth Header Value 2"
+  },
+  {
+   "fieldname": "tab_companies",
+   "fieldtype": "Tab Break",
+   "label": "Companies"
+  },
+  {
+   "description": "Lists companies currently loaded in Tally. Mapping is kept on refresh.",
+   "fieldname": "fetch_tally_companies",
+   "fieldtype": "Button",
+   "label": "Fetch Companies from Tally"
+  },
+  {
+   "cannot_add_rows": 1,
+   "description": "Tally Company is filled by Fetch (loaded companies only). Map each name to an ERPNext Company.",
+   "fieldname": "tally_companies",
+   "fieldtype": "Table",
+   "label": "Companies",
+   "options": "Tally Company Map"
+  },
+  {
+   "fieldname": "tab_documents",
+   "fieldtype": "Tab Break",
+   "label": "Documents"
+  },
+  {
+   "description": "Same profile for every mapped company. One direction per document.",
+   "fieldname": "sync_rules",
+   "fieldtype": "Table",
+   "label": "Sync Rules",
+   "options": "Tally Sync Rule"
+  },
+  {
+   "description": "Payments dated before this day are never imported from Tally (cut-over date). Left empty, it is set to 7 days before the first pull. Payments are re-read from the last 45 days on every pull, so a back-dated entry in Tally is still found.",
+   "fieldname": "inbound_payments_from",
+   "fieldtype": "Date",
+   "label": "Import Tally Payments From"
+  },
+  {
+   "fieldname": "tab_status",
+   "fieldtype": "Tab Break",
+   "label": "Status"
+  },
+  {
+   "cannot_add_rows": 1,
+   "cannot_delete_rows": 1,
+   "description": "Last processed AlterID per Tally company and inbound document. Written by pull, not by hand.",
+   "fieldname": "pull_cursors",
+   "fieldtype": "Table",
+   "label": "Pull Cursors",
+   "options": "Tally Pull Cursor",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_masters",
+   "fieldtype": "Tab Break",
+   "label": "Masters"
   },
   {
    "default": "Sundry Creditors",
@@ -126,6 +245,27 @@
    "fieldname": "tally_customer_parent",
    "fieldtype": "Data",
    "label": "Customer Ledger Parent"
+  },
+  {
+   "default": "Purchase Accounts",
+   "description": "A stock line of a Purchase Invoice must post to a ledger under this Tally group, or Tally drops the line. Change it only if the group is renamed in Tally.",
+   "fieldname": "tally_purchase_parent",
+   "fieldtype": "Data",
+   "label": "Purchase Ledger Parent"
+  },
+  {
+   "default": "Sales Accounts",
+   "description": "Not read yet. For Sales Invoice sync, which is not built.",
+   "fieldname": "tally_sales_parent",
+   "fieldtype": "Data",
+   "label": "Sales Ledger Parent"
+  },
+  {
+   "default": "2020-04-01",
+   "description": "Applicable From date sent with the HSN of a Stock Item. Changing it does not re-send items already in Tally.",
+   "fieldname": "gst_applicable_from",
+   "fieldtype": "Date",
+   "label": "GST Applicable From"
   },
   {
    "fieldname": "discovery_section",
@@ -159,42 +299,25 @@
    "read_only": 1
   },
   {
-   "fieldname": "tunnel_auth_section",
-   "fieldtype": "Section Break",
-   "label": "Tunnel Edge Auth"
-  },
-  {
-   "description": "e.g. Authorization or CF-Access-Client-Id",
-   "fieldname": "tunnel_auth_header_name",
-   "fieldtype": "Data",
-   "label": "Auth Header Name"
-  },
-  {
-   "fieldname": "tunnel_auth_header_value",
-   "fieldtype": "Password",
-   "label": "Auth Header Value"
-  },
-  {
-   "fieldname": "column_break_auth_2",
-   "fieldtype": "Column Break"
-  },
-  {
-   "description": "Optional second header (e.g. CF-Access-Client-Secret or ngrok-skip-browser-warning)",
-   "fieldname": "tunnel_auth_header_name_2",
-   "fieldtype": "Data",
-   "label": "Auth Header Name 2"
-  },
-  {
-   "fieldname": "tunnel_auth_header_value_2",
-   "fieldtype": "Password",
-   "label": "Auth Header Value 2"
-  },
-  {
    "collapsible": 1,
    "fieldname": "legacy_section",
    "fieldtype": "Section Break",
    "hidden": 1,
    "label": "Legacy (hidden)"
+  },
+  {
+   "description": "Bridge for existing push/discover. Synced from the first enabled Companies row on save.",
+   "fieldname": "tally_company",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Tally Company Name (legacy)"
+  },
+  {
+   "fieldname": "erpnext_company",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "ERPNext Company (legacy)",
+   "options": "Company"
   },
   {
    "default": "Direct Push",
@@ -221,7 +344,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-08-24 05:30:00.000000",
+ "modified": "2026-11-01 20:30:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

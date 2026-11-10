@@ -17,7 +17,9 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
+from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.outbox import (
+	DIRECTION_ERP_TO_TALLY,
 	MappingError,
 	already_synced,
 	enqueue_process_sync_log,
@@ -25,6 +27,7 @@ from tally_connector.tally_connector.sync.outbox import (
 	get_or_create_log,
 	get_settings,
 	is_connector_enabled,
+	is_rule_enabled,
 	mark_failed,
 	set_source_fields,
 )
@@ -42,6 +45,8 @@ def on_insert(doc, method=None):
 		return
 	if doc.doctype not in PARTY_DOCTYPES:
 		return
+	if not is_rule_enabled(doc.doctype, DIRECTION_ERP_TO_TALLY):
+		return
 	try:
 		sync_party_ledger(doc.doctype, doc.name, trigger="insert")
 	except Exception:
@@ -52,6 +57,8 @@ def on_update(doc, method=None):
 	if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
 		return
 	if doc.doctype not in PARTY_DOCTYPES:
+		return
+	if not is_rule_enabled(doc.doctype, DIRECTION_ERP_TO_TALLY):
 		return
 	try:
 		sync_party_ledger(doc.doctype, doc.name, trigger="update")
@@ -84,6 +91,7 @@ def _inactivate_maps(doctype: str, name: str) -> None:
 		frappe.db.set_value("Tally Ledger Map", map_name, "status", "Inactive", update_modified=True)
 
 
+@routing.per_connection
 def sync_party_ledger(doctype: str, name: str, trigger: str = "manual") -> dict:
 	"""Create (or, on a later change, Alter) this party's Tally ledger. Idempotent:
 	safe to call repeatedly, and a no-op when nothing relevant has changed since the

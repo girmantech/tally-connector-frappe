@@ -9,16 +9,20 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.mapping import make_unique_key
 from tally_connector.tally_connector.sync.outbox import get_settings, is_connector_enabled
 from tally_connector.tally_connector.tally_client import TallyClient
 from tally_connector.tally_connector.xml_builder import (
+	build_godowns_collection_xml,
 	build_groups_collection_xml,
 	build_ledgers_collection_xml,
 )
 from tally_connector.tally_connector.xml_reader import (
 	GroupRecord,
 	LedgerRecord,
+	inspect_response,
+	parse_godowns,
 	parse_groups,
 	parse_ledgers,
 )
@@ -26,7 +30,8 @@ from tally_connector.tally_connector.xml_reader import (
 
 def run_discovery(settings=None) -> dict:
 	"""Export Tally groups then ledgers and upsert the mirror. Does not write to Tally."""
-	settings = settings or get_settings()
+	# Inside a company the settings passed in are the un-routed ones.
+	settings = (None if routing.active() else settings) or get_settings()
 	if not settings or not is_connector_enabled(settings):
 		frappe.throw(_("Enable Tally Connector in Tally Settings first."))
 
@@ -63,12 +68,18 @@ def run_discovery(settings=None) -> dict:
 
 	group_stats = _upsert_groups(tally_company, groups, seen_on)
 	ledger_stats = _upsert_ledgers(tally_company, ledgers, seen_on)
+	godown_stats = _discover_godowns(client, tally_company, seen_on)
 
 	status = (
 		f"Groups {group_stats['created']}+{group_stats['updated']} "
 		f"(absent {group_stats['absent']}); "
 		f"Ledgers {ledger_stats['created']}+{ledger_stats['updated']} "
-		f"(absent {ledger_stats['absent']})"
+		f"(absent {ledger_stats['absent']}); "
+		+ (
+			f"Godowns not read: {godown_stats['error']}"
+			if godown_stats.get("error")
+			else f"Godowns {godown_stats['created']}+{godown_stats['updated']} (absent {godown_stats['absent']})"
+		)
 	)
 	_record_status(settings, seen_on, status)
 	return {
@@ -76,6 +87,7 @@ def run_discovery(settings=None) -> dict:
 		"tally_company": tally_company,
 		"groups": group_stats,
 		"ledgers": ledger_stats,
+		"godowns": godown_stats,
 		"last_discovery_on": str(seen_on),
 		"message": status,
 	}
@@ -144,11 +156,59 @@ def _upsert_ledgers(tally_company: str, records: list[LedgerRecord], seen_on) ->
 		doc.gstin = rec.gstin
 		doc.opening_balance = rec.opening_balance
 		doc.aliases = "\n".join(rec.aliases)
+		doc.tax_type = rec.tax_type
+		doc.gst_duty_head = rec.gst_duty_head
 		doc.is_present = 1
 		doc.last_seen_on = seen_on
 		doc.save(ignore_permissions=True)
 
 	absent = _mark_absent("Tally Ledger", tally_company, seen_keys)
+	return {"created": created, "updated": updated, "absent": absent, "count": len(seen_keys)}
+
+
+def _discover_godowns(client, tally_company: str, seen_on) -> dict:
+	"""
+	Godowns are read last and may fail on their own: ledgers and groups have already landed and
+	are what today's sync needs. No usable answer leaves the mirror as it is, so a bad read
+	never marks a godown absent. Tally always lists at least its default godown, so an answer
+	with none is treated the same way.
+	"""
+	response = client.post_xml(build_godowns_collection_xml(tally_company))
+	if not response.ok:
+		return {"error": response.error or "no answer"}
+	fatal, _notes = inspect_response(response.raw or "")
+	if fatal:
+		return {"error": fatal}
+	records = parse_godowns(response.raw or "")
+	if not records:
+		return {"error": "Tally listed no godowns"}
+	return _upsert_godowns(tally_company, records, seen_on)
+
+
+def _upsert_godowns(tally_company: str, records: list[GroupRecord], seen_on) -> dict:
+	seen_keys = set()
+	created = updated = 0
+	for rec in records:
+		key = make_unique_key(tally_company, rec.name)
+		seen_keys.add(key)
+		existing = frappe.db.get_value("Tally Godown", {"unique_key": key}, "name")
+		if existing:
+			doc = frappe.get_doc("Tally Godown", existing)
+			updated += 1
+		else:
+			doc = frappe.new_doc("Tally Godown")
+			doc.unique_key = key
+			created += 1
+		doc.tally_company = tally_company
+		doc.godown_name = rec.name
+		doc.parent_godown = rec.parent
+		doc.tally_masterid = rec.masterid
+		doc.tally_guid = rec.guid
+		doc.is_present = 1
+		doc.last_seen_on = seen_on
+		doc.save(ignore_permissions=True)
+
+	absent = _mark_absent("Tally Godown", tally_company, seen_keys)
 	return {"created": created, "updated": updated, "absent": absent, "count": len(seen_keys)}
 
 

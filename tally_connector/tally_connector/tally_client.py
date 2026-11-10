@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import base64
 import re
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -13,6 +15,7 @@ import requests
 from lxml import etree
 
 from tally_connector.tally_connector.xml_builder import build_current_company_xml
+from tally_connector.tally_connector.xml_reader import strip_illegal_char_refs
 
 # Preference order, not document order: LASTVCHID is the voucher id for a single-voucher
 # import and LASTMASTERID the equivalent for a master.
@@ -22,6 +25,10 @@ GUID_TAGS = ("LASTVCHID", "LASTVOUCHERID", "LASTMASTERID", "MASTERID", "GUID")
 ERROR_TRANSIENT = "transient"
 ERROR_AUTH = "auth"
 ERROR_PERMANENT = "permanent"
+
+# Tally answers on one thread shared with its screen, so a busy moment or an open dialog looks
+# like an outage. One short pause and one more try separates that from a real outage.
+TEST_RETRY_PAUSE_SEC = 1.5
 
 
 @dataclass
@@ -103,10 +110,30 @@ def classify_gateway_html(body: str, http_status: int | None = None) -> TallyRes
 	)
 
 
+def _get_password_field(settings, fieldname: str) -> str:
+	"""Read a Password field off a settings doc, saved or not-yet-saved. Never log values."""
+	try:
+		value = settings.get_password(fieldname, raise_exception=False) or ""
+	except Exception:
+		value = ""
+	if not value:
+		# Fresh unsaved Password on same request
+		value = settings.get(fieldname) or ""
+	return value if value != "*****" else ""
+
+
 def build_auth_headers_from_settings(settings) -> dict[str, str]:
 	"""Build extra request headers from Tally Settings. Never log values."""
 	headers: dict[str, str] = {}
 	if not settings:
+		return headers
+
+	if (settings.get("auth_type") or "Custom Header") == "Basic Auth":
+		username = (settings.get("basic_auth_username") or "").strip()
+		password = _get_password_field(settings, "basic_auth_password")
+		if username and password:
+			token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+			headers["Authorization"] = f"Basic {token}"
 		return headers
 
 	pairs = (
@@ -117,14 +144,8 @@ def build_auth_headers_from_settings(settings) -> dict[str, str]:
 		name = (settings.get(name_field) or "").strip()
 		if not name:
 			continue
-		try:
-			value = settings.get_password(value_field, raise_exception=False) or ""
-		except Exception:
-			value = ""
-		if not value:
-			# Fresh unsaved Password on same request
-			value = settings.get(value_field) or ""
-		if value and value != "*****":
+		value = _get_password_field(settings, value_field)
+		if value:
 			headers[name] = value
 	return headers
 
@@ -260,22 +281,55 @@ class TallyClient:
 				error_kind=ERROR_TRANSIENT,
 			)
 
-	def test_connection(self, expected_company: str = "") -> TallyResponse:
-		result = self.post_xml(build_current_company_xml(), timeout=min(self.timeout, 30))
-		if not result.ok and not result.raw:
-			return result
-
-		company = result.company or extract_tag(result.raw, "CURRENTCOMPANY") or ""
-		result.company = company.strip()
-
-		if expected_company and result.company and result.company != expected_company:
-			result.ok = False
+	def test_connection(self, expected_company: str = "", retries: int = 1) -> TallyResponse:
+		"""
+		Probe the gateway. A transient failure (timeout, refused, 5xx, tunnel offline) is tried
+		once more after a short pause (``retries``); auth and configuration failures are not,
+		because a second try cannot change them. A failure that survives the retry says
+		"busy or unreachable" and what to check, instead of a bare socket error.
+		"""
+		result = self._probe(expected_company)
+		attempts = 1
+		while not result.ok and result.error_kind == ERROR_TRANSIENT and retries > 0:
+			retries -= 1
+			time.sleep(TEST_RETRY_PAUSE_SEC)
+			result = self._probe(expected_company)
+			attempts += 1
+		if not result.ok and result.error_kind == ERROR_TRANSIENT:
 			result.error = (
-				f"Connected, but open company is '{result.company}', "
-				f"not '{expected_company}'. Open the correct company in Tally."
+				f"Tally is busy or not reachable (tried {attempts} time{'s' if attempts != 1 else ''}). "
+				"Check that TallyPrime is open, that no dialog is waiting for an answer, and that "
+				f"the tunnel is running. Detail: {result.error}"
 			)
-			result.error_kind = ERROR_PERMANENT
+		return result
+
+	def _probe(self, expected_company: str = "") -> TallyResponse:
+		"""
+		With expected_company: check it's actually in Tally's own loaded-company list
+		(ListOfCompanies -- the same proven call "Fetch Companies from Tally" already uses),
+		not UI focus. A company can be loaded without being the UI-focused tab, and every
+		real push works against any loaded company regardless of focus, so that's the
+		correct bar -- not whether it happens to be the one someone has open on screen.
+
+		Earlier attempt (reverted): scoping SVCURRENTCOMPANY on the request and reading it
+		straight back via a `##SVCURRENTCOMPANY` formula. That's circular -- it echoes the
+		variable this same request just set, so it "succeeds" for any name regardless of
+		whether Tally has it loaded at all. Caught live: Tally showed the company closed,
+		ERPNext still reported it loaded and reachable.
+
+		Without expected_company (nothing configured yet, nothing to check against):
+		unscoped probe, genuinely reports whichever company Tally's UI currently has open.
+		"""
+		if expected_company:
+			return self._check_company_loaded(expected_company)
+
+		result = self.post_xml(build_current_company_xml(), timeout=min(self.timeout, 30))
+		# Not `and not result.raw`: a failed post can carry a body (ngrok's HTML page when Tally
+		# is closed) and must not be reported as connected (A7).
+		if not result.ok:
 			return result
+
+		result.company = (result.company or extract_tag(result.raw, "CURRENTCOMPANY") or "").strip()
 
 		if result.raw and ("<ENVELOPE" in result.raw.upper() or "Tally" in result.raw):
 			result.ok = True
@@ -292,6 +346,37 @@ class TallyClient:
 			result.error_kind = ERROR_PERMANENT
 		return result
 
+	def _check_company_loaded(self, expected_company: str) -> TallyResponse:
+		from tally_connector.tally_connector.xml_builder import build_companies_collection_xml
+		from tally_connector.tally_connector.xml_reader import parse_companies
+
+		result = self.post_xml(build_companies_collection_xml(), timeout=min(self.timeout, 30))
+		# A failed post can still carry a body (ngrok's 502 page when Tally is closed). Parsing
+		# that as a company list reported "Connected, but no companies are loaded" with Tally
+		# down . A real export is always ok=True.
+		if not result.ok:
+			return result
+
+		loaded = [rec.name for rec in parse_companies(result.raw or "")]
+		if expected_company not in loaded:
+			result.ok = False
+			result.company = ""
+			if loaded:
+				result.error = (
+					f"Connected, but '{expected_company}' is not loaded in Tally. "
+					f"Loaded companies: {', '.join(loaded)}."
+				)
+			else:
+				result.error = f"Connected, but no companies are loaded in Tally (expected '{expected_company}')."
+			result.error_kind = ERROR_PERMANENT
+			return result
+
+		result.ok = True
+		result.error = ""
+		result.error_kind = ""
+		result.company = expected_company
+		return result
+
 
 def _parse_xml(raw: str):
 	"""
@@ -304,7 +389,7 @@ def _parse_xml(raw: str):
 		return None
 	parser = etree.XMLParser(recover=True, resolve_entities=False, no_network=True, huge_tree=False)
 	try:
-		return etree.fromstring(raw.encode("utf-8", errors="replace"), parser=parser)
+		return etree.fromstring(strip_illegal_char_refs(raw).encode("utf-8", errors="replace"), parser=parser)
 	except etree.XMLSyntaxError:
 		return None
 
@@ -350,6 +435,19 @@ def _as_int(value: str) -> int:
 		return 0
 
 
+def _usable_tally_id(value: str) -> bool:
+	"""Tally Unit/Stock Import often returns LASTMASTERID=0; that is not an identity."""
+	value = (value or "").strip()
+	if not value:
+		return False
+	try:
+		if float(value) == 0:
+			return False
+	except ValueError:
+		pass
+	return True
+
+
 def _extract_guid(root) -> str:
 	"""
 	Tally's id for what we just imported.
@@ -362,7 +460,7 @@ def _extract_guid(root) -> str:
 	for tag in GUID_TAGS:
 		for scope in scopes:
 			value = _tag_text(scope, tag)
-			if value:
+			if _usable_tally_id(value):
 				return value
 	return ""
 

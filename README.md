@@ -1,10 +1,32 @@
+<div align="center">
+
 # Tally Connector
 
-Keep ERPNext and TallyPrime in step, without double entry.
+**ERPNext and TallyPrime in step, without double entry.**
 
-Tally Connector is a Frappe app for businesses that run ERPNext for operations and TallyPrime for their books. It sends masters and vouchers from ERPNext to Tally, checks each voucher against what Tally actually saved, and brings payments made in Tally back into ERPNext.
+Send masters and vouchers from ERPNext to Tally, verify what Tally actually saved, and bring Tally payments back, for businesses that run on both.
+
+![Frappe v16](https://img.shields.io/badge/Frappe-v16-0089FF)
+![ERPNext v16](https://img.shields.io/badge/ERPNext-v16-0089FF)
+
+</div>
 
 ![Tally Connector workspace](.github/screenshots/workspace.jpg)
+
+## One invoice, both systems
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<b>Purchase Invoice in ERPNext</b><br/><br/>
+<img src=".github/screenshots/erpnext-purchase-invoice.png" alt="Purchase Invoice in ERPNext with CGST and SGST"/>
+</td>
+<td width="50%" valign="top">
+<b>The same voucher in TallyPrime</b><br/><br/>
+<img src=".github/screenshots/tally-purchase-voucher.png" alt="Matching Purchase voucher in TallyPrime"/>
+</td>
+</tr>
+</table>
 
 ## What it syncs
 
@@ -32,43 +54,67 @@ Each document has one direction, set in **Tally Settings**.
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Document submitted<br/>in ERPNext] --> B[Sync Log<br/>and background job]
-    B --> C[Check mappings<br/>and GST ledgers]
-    C --> D[Build voucher XML]
-    D --> E[TallyPrime<br/>XML gateway]
-    E --> F[Read voucher back<br/>and compare]
-    F --> G[Synced, or Failed<br/>with the reason]
-    E -. payments every 10 min .-> H[Payment Entry<br/>in ERPNext]
+sequenceDiagram
+    participant E as ERPNext
+    participant C as Tally Connector
+    participant T as TallyPrime
+
+    rect rgba(0, 137, 255, 0.08)
+    Note over E,T: Push, when a document is submitted
+    E->>C: Document submitted
+    C->>C: Create Sync Log, check mappings and GST ledgers
+    C->>T: Post voucher XML
+    T-->>C: Accepted, with voucher ID
+    C->>T: Read the same voucher back
+    T-->>C: Voucher as saved in Tally
+    C->>C: Compare with what was sent
+    C->>E: Mark Synced, or Failed with the reason
+    end
+
+    rect rgba(0, 170, 100, 0.08)
+    Note over E,T: Pull, every 10 minutes
+    C->>T: Ask for payment vouchers
+    T-->>C: Payments made in Tally
+    C->>E: Create Payment Entry
+    end
 ```
 
 The connector talks to Tally's XML gateway over HTTP, on the local network or through a tunnel when ERPNext cannot reach the Tally machine directly. One ERPNext site can serve several Tally companies, with work routed by ERPNext company.
 
 ## Screens
 
-**Connection.** Point the app at the gateway and test it from the form.
-
-![Tally Settings connection tab](.github/screenshots/settings-connection.jpg)
-
-**Sync rules.** Choose which documents move, and in which direction.
-
-![Tally Settings sync rules](.github/screenshots/settings-documents.jpg)
-
-**Ledger mapping.** Map ERPNext accounts to Tally ledgers by hand, with Auto-Match, or through CSV.
-
-![Tally Ledger Map](.github/screenshots/ledger-map.jpg)
-
-**On the document.** Open the log or push again from the Tally menu.
-
-![Tally menu on a Purchase Invoice](.github/screenshots/purchase-invoice-menu.jpg)
-
-**Sync Log.** See what reached Tally at a glance.
-
-![Tally Sync Log list](.github/screenshots/sync-log-list.jpg)
-
-**One document, in full.** Status, Tally's own identifiers, payload, XML and history.
-
-![Tally Sync Log detail](.github/screenshots/sync-log-detail.jpg)
+<table>
+<tr>
+<td width="50%" valign="top">
+<b>Connection</b><br/>Point the app at the gateway and test it from the form.<br/><br/>
+<img src=".github/screenshots/settings-connection.jpg" alt="Tally Settings connection tab"/>
+</td>
+<td width="50%" valign="top">
+<b>Sync rules</b><br/>Choose which documents move, and in which direction.<br/><br/>
+<img src=".github/screenshots/settings-documents.jpg" alt="Tally Settings sync rules"/>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<b>Ledger mapping</b><br/>Map accounts by hand, with Auto-Match, or through CSV.<br/><br/>
+<img src=".github/screenshots/ledger-map.jpg" alt="Tally Ledger Map"/>
+</td>
+<td width="50%" valign="top">
+<b>On the document</b><br/>Open the log or push again from the Tally menu.<br/><br/>
+<img src=".github/screenshots/purchase-invoice-menu.jpg" alt="Tally menu on a Purchase Invoice"/>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<b>Sync Log</b><br/>See what reached Tally at a glance.<br/><br/>
+<img src=".github/screenshots/sync-log-list.jpg" alt="Tally Sync Log list"/>
+</td>
+<td width="50%" valign="top">
+<b>One document, in full</b><br/>Status, Tally's identifiers, payload, XML and history.<br/><br/>
+<img src=".github/screenshots/sync-log-detail.jpg" alt="Tally Sync Log detail"/>
+</td>
+</tr>
+</table>
 
 ## Requirements
 

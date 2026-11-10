@@ -1,0 +1,8 @@
+{
+  "company": "POC Test Company",
+  "master_id": "63",
+  "operation": "cancel",
+  "purchase_invoice": "PINV-26-00014",
+  "remote_id": "ERPNEXT-POC-Test-Company-PINV-26-00014",
+  "tally_guid": "63"
+}

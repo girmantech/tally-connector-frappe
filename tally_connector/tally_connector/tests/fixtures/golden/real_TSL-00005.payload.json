@@ -1,0 +1,28 @@
+{
+  "bill_ref": "PINV-26-00001",
+  "company": "POC Test Company",
+  "date": "2026-09-28",
+  "depends_on_logs": [
+    "TSL-00001",
+    "TSL-00006"
+  ],
+  "inventory_lines": [
+    {
+      "amount": 1000.0,
+      "item_code": "TI-1",
+      "item_name": "Test Item 1",
+      "ledger": "Stock Received But Not Billed",
+      "qty": 10.0,
+      "rate": 100.0,
+      "unit": "Nos"
+    }
+  ],
+  "ledger_lines": [],
+  "narration": "PINV-26-00001 [ERPNEXT-POC-Test-Company-PINV-26-00001]",
+  "party_amount": 1000.0,
+  "party_ledger": "Abc Supplier",
+  "purchase_invoice": "PINV-26-00001",
+  "remote_id": "ERPNEXT-POC-Test-Company-PINV-26-00001",
+  "supplier_invoice_date": "",
+  "supplier_invoice_no": ""
+}

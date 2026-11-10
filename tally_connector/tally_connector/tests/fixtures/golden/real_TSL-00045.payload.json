@@ -1,0 +1,38 @@
+{
+  "bill_ref": "A11-T1A",
+  "company": "POC Test Company",
+  "date": "2026-10-20",
+  "depends_on_logs": [],
+  "inventory_lines": [
+    {
+      "amount": 101.3,
+      "item_code": "TI-1",
+      "item_name": "Test Item 1",
+      "ledger": "SPIKE Purchase",
+      "qty": 1.0,
+      "rate": 101.3,
+      "unit": "Nos"
+    }
+  ],
+  "ledger_lines": [
+    {
+      "amount": 50.0,
+      "ledger": "Freight Inward"
+    },
+    {
+      "amount": 27.23,
+      "ledger": "Input IGST"
+    },
+    {
+      "amount": 0.47,
+      "ledger": "Rounded Off"
+    }
+  ],
+  "narration": "PINV-26-00013: Against Supplier Invoice A11-T1A [ERPNEXT-POC-Test-Company-PINV-26-00013]",
+  "party_amount": 179.0,
+  "party_ledger": "Abc Supplier",
+  "purchase_invoice": "PINV-26-00013",
+  "remote_id": "ERPNEXT-POC-Test-Company-PINV-26-00013",
+  "supplier_invoice_date": "",
+  "supplier_invoice_no": "A11-T1A"
+}

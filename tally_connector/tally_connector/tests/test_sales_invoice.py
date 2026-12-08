@@ -342,12 +342,13 @@ class TestWiring(IntegrationTestCase):
 class TestForeignCurrency(PayloadCase):
 	"""A USD invoice goes to Tally in dollars, the way a client's own export vouchers are."""
 
-	def usd(self, rows=None, taxes=None, total=None, **extra):
+	def usd(self, rows=None, taxes=None, total=None, base="₹", **extra):
 		rows = rows if rows is not None else [row("R1", "A", 10.0, 9000.0, net_amount=100.0)]
 		taxes = taxes if taxes is not None else [frappe._dict(account_head="Tax", base_tax_amount_after_discount_amount=1620.0, tax_amount_after_discount_amount=18.0, gst_tax_type="igst")]
-		with patch.object(mapping, "tally_currency", return_value="$") as currency:
+		with patch.object(mapping, "tally_currency", return_value="$") as currency, patch.object(mapping, "tally_base_currency", return_value=base) as base_currency:
 			payload = self.build(rows=rows, taxes=taxes, total=total or 10620.0, currency="USD", conversion_rate=90.0, **extra)
 		currency.assert_called_once_with("USD", "T")
+		self.assertEqual(base_currency.call_args.args[1], "T")
 		return payload
 
 	def test_items_in_dollars_gst_in_rupees_party_without_gst(self):
@@ -395,6 +396,30 @@ class TestForeignCurrency(PayloadCase):
 		for text in ("<RATE>10.00 $ = ₹ 900.00/Nos</RATE>", "<AMOUNT>100.00 $ @ ₹ 90/ $ = ₹ 9000.00</AMOUNT>", "<AMOUNT>-100.00 $ @ ₹ 106.2/ $ = -₹ 10620.00</AMOUNT>", "<AMOUNT>1620.00</AMOUNT>"):
 			self.assertIn(text, xml)
 
+	def test_the_company_currency_is_written_as_tally_names_it(self):
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		payload = self.usd(base="AED")
+		self.assertEqual(payload["base_currency"], "AED")
+		xml = render_import(SI.sales_voucher_from_payload({**payload, "voucher_type": "Sales"}), "Co")
+		for text in ("<RATE>10.00 $ = AED 900.00/Nos</RATE>", "<AMOUNT>100.00 $ @ AED 90/ $ = AED 9000.00</AMOUNT>"):
+			self.assertIn(text, xml)
+		self.assertNotIn("₹", xml)
+
+	def test_a_payload_queued_before_keeps_the_rupee(self):
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		payload = {**self.usd(base="AED"), "voucher_type": "Sales"}
+		payload.pop("base_currency")
+		self.assertIn("<AMOUNT>100.00 $ @ ₹ 90/ $ = ₹ 9000.00</AMOUNT>", render_import(SI.sales_voucher_from_payload(payload), "Co"))
+
+	def test_a_currency_name_is_escaped_in_the_xml(self):
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		xml = render_import(SI.sales_voucher_from_payload({**self.usd(base="A&B"), "voucher_type": "Sales"}), "Co")
+		self.assertIn("<AMOUNT>100.00 $ @ A&amp;B 90/ $ = A&amp;B 9000.00</AMOUNT>", xml)
+		self.assertNotIn("A&B", xml)
+
 	def test_an_rupee_invoice_is_unchanged(self):
 		payload = self.build()
 		self.assertNotIn("currency", payload)
@@ -419,3 +444,16 @@ class TestTallyCurrency(IntegrationTestCase):
 	def test_an_unknown_currency_is_refused(self):
 		with self.assertRaisesRegex(MappingError, "not among Tally company FX Co"):
 			mapping.tally_currency("JPY", "FX Co")
+
+	def test_the_companys_own_currency_is_found_like_any_other(self):
+		company = frappe.get_all("Company", filters={"default_currency": "INR"}, pluck="name", limit=1)[0]
+		frappe.get_doc({"doctype": "Tally Currency", "tally_company": "FX Co 3", "currency_name": "Rs.", "expanded_symbol": "INR", "is_present": 1, "unique_key": "FX Co 3::Rs."}).insert(ignore_permissions=True)
+		self.assertEqual(mapping.tally_base_currency(company, "FX Co 3"), "Rs.")
+		self.assertEqual(mapping.tally_base_currency(company, "FX Co"), "₹")
+
+	def test_a_tally_without_it_gets_erpnexts_symbol_then_the_rupee(self):
+		values = {("Company", "Gulf Co", "default_currency"): "AED", ("Currency", "AED", "symbol"): "AED"}
+		with patch.object(mapping.frappe, "get_cached_value", side_effect=lambda dt, name, field, *a, **k: values.get((dt, name, field))), patch.object(mapping, "tally_currency", side_effect=MappingError("absent")):
+			self.assertEqual(mapping.tally_base_currency("Gulf Co", "FX Co"), "AED")
+			values[("Currency", "AED", "symbol")] = ""
+			self.assertEqual(mapping.tally_base_currency("Gulf Co", "FX Co"), "₹")

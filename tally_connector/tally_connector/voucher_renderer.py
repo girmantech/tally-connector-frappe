@@ -106,7 +106,8 @@ def _expiry_text(value: str) -> str:
 def _amount(debit: float, foreign: float, v: TallyVoucher | None, view: str) -> str:
 	"""A leg's AMOUNT: in rupees, or "<foreign> $ @ ₹ <rate>/ $ = ₹ <rupees>" on a foreign currency leg."""
 	if v is not None and v.currency and foreign:
-		return forex_amount(debit, foreign, v.currency, base=v.base_currency, view=view)
+		# Currency names come from Tally's and ERPNext's own records; escaped like any other text.
+		return forex_amount(debit, foreign, xml_text(v.currency), base=xml_text(v.base_currency), view=view)
 	return tally_amount(debit, view=view)
 
 
@@ -159,7 +160,7 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 		qty = f"{format_quantity(line.qty)} {unit}"
 		rate = f"{format_rate(line.rate)}/{unit}"
 		if v.currency and line.foreign_amount and line.qty:
-			rate = forex_rate(line.rate, line.foreign_amount / line.qty, v.currency, base=v.base_currency, unit=unit)
+			rate = forex_rate(line.rate, line.foreign_amount / line.qty, xml_text(v.currency), base=xml_text(v.base_currency), unit=unit)
 		allocations = _batch_allocations(line, v.view, v.outward, v) if line.batches else f"""
 							<BATCHALLOCATIONS.LIST>
 								<GODOWNNAME>{xml_text(line.godown or DEFAULT_GODOWN)}</GODOWNNAME>

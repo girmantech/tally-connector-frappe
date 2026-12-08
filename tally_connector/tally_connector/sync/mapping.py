@@ -368,6 +368,21 @@ def tally_currency(erp_currency: str, tally_company: str) -> str:
 	raise MappingError(_("Currency {0} matches several Tally currencies: {1}.").format(erp_currency, sorted(hits)))
 
 
+def tally_base_currency(erp_company: str, tally_company: str) -> str:
+	"""
+	Tally's name for the company's own currency, which a foreign currency amount is converted into
+	("100.00 $ @ ₹ 90/ $ = ₹ 9000.00"). Found like any other currency; when Tally's currencies do not
+	settle it, ERPNext's symbol for that currency, else "₹" (what every voucher carried before).
+	"""
+	from tally_connector.tally_connector.voucher_model import BASE_CURRENCY
+
+	currency = frappe.get_cached_value("Company", erp_company, "default_currency") or ""
+	try:
+		return tally_currency(currency, tally_company)
+	except MappingError:
+		return (frappe.get_cached_value("Currency", currency, "symbol") or "").strip() or BASE_CURRENCY
+
+
 def load_mirror_ledgers(tally_company: str) -> list[LedgerRecord]:
 	rows = frappe.get_all(
 		"Tally Ledger",

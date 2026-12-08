@@ -108,6 +108,8 @@ def purchase_voucher_from_payload(payload: dict) -> TallyVoucher:
 		gst=payload.get("gst_header") or None,
 		currency=payload.get("currency") or "",
 		party_foreign_amount=payload.get("party_foreign_amount") or 0.0,
+		# A payload queued before the base currency was resolved keeps the old "₹".
+		**({"base_currency": payload["base_currency"]} if payload.get("base_currency") else {}),
 	)
 
 
@@ -123,6 +125,7 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		resolve_godown,
 		resolve_mapped_ledgers,
 		resolve_tax_lines,
+		tally_base_currency,
 		tally_currency,
 	)
 	from tally_connector.tally_connector.sync.masters import resolve_party_ledger_name
@@ -183,6 +186,7 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 	invoice_currency = getattr(pi, "currency", None) or company_currency
 	foreign = bool(invoice_currency) and invoice_currency != company_currency
 	currency = tally_currency(invoice_currency, tally_company) if foreign else ""
+	base_currency = tally_base_currency(pi.company, tally_company) if foreign else ""
 	rate = flt(getattr(pi, "conversion_rate", None)) or 1.0
 
 	inventory_lines = []
@@ -322,7 +326,7 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		# then refuses a voucher with no number (EXCEPTIONS 1, no reason). Under automatic numbering it ignores it.
 		payload.update(is_return=1, bill_type=bill_type, voucher_number=pi.name)
 	if foreign:
-		payload.update(currency=currency, party_foreign_amount=party_foreign, conversion_rate=rate)
+		payload.update(currency=currency, base_currency=base_currency, party_foreign_amount=party_foreign, conversion_rate=rate)
 	gst = party_gst_header(pi, party_ledger=party_ledger, tally_company=tally_company, gstin_field="supplier_gstin", address_field="supplier_address")
 	if gst:
 		# Only when there is one, so a voucher without it keeps the payload it always had.

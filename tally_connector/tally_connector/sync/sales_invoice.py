@@ -105,6 +105,8 @@ def sales_voucher_from_payload(payload: dict) -> TallyVoucher:
 		is_return=bool(payload.get("is_return")),
 		currency=payload.get("currency") or "",
 		party_foreign_amount=payload.get("party_foreign_amount") or 0.0,
+		# A payload queued before the base currency was resolved keeps the old "₹".
+		**({"base_currency": payload["base_currency"]} if payload.get("base_currency") else {}),
 	)
 
 
@@ -120,6 +122,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 		resolve_godown,
 		resolve_mapped_ledgers,
 		resolve_tax_lines,
+		tally_base_currency,
 		tally_currency,
 	)
 	from tally_connector.tally_connector.sync.masters import resolve_party_ledger_name
@@ -171,6 +174,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	company_currency = frappe.get_cached_value("Company", si.company, "default_currency")
 	foreign = bool(si.currency) and si.currency != company_currency
 	currency = tally_currency(si.currency, tally_company) if foreign else ""
+	base_currency = tally_base_currency(si.company, tally_company) if foreign else ""
 
 	inventory_lines = []
 	for row in stock_rows:
@@ -291,7 +295,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	if is_return:
 		payload.update(is_return=1, bill_type=bill_type)
 	if foreign:
-		payload.update(currency=currency, party_foreign_amount=party_foreign, conversion_rate=flt(si.conversion_rate))
+		payload.update(currency=currency, base_currency=base_currency, party_foreign_amount=party_foreign, conversion_rate=flt(si.conversion_rate))
 	gst = party_gst_header(si, party_ledger=party_ledger, tally_company=tally_company, gstin_field="billing_address_gstin", address_field="customer_address")
 	if gst:
 		# Only when there is one, so a voucher without it keeps the payload it always had.

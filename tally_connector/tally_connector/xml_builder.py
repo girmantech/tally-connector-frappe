@@ -9,6 +9,7 @@ import re
 from xml.sax.saxutils import escape
 
 from tally_connector.tally_connector.voucher_model import (
+	BASE_CURRENCY,
 	ACCOUNTING_VIEW,
 	BatchAllocation,
 	BillAllocation,
@@ -296,6 +297,7 @@ def purchase_voucher(
 	gst: dict | None = None,
 	currency: str = "",
 	party_foreign_amount: float = 0.0,
+	base_currency: str = BASE_CURRENCY,
 ) -> TallyVoucher:
 	"""
 	The Purchase voucher described by a Purchase Invoice payload, as a TallyVoucher.
@@ -343,6 +345,7 @@ def purchase_voucher(
 		),
 		outward=outward,
 		currency=currency,
+		base_currency=base_currency,
 		ledger_lines=(
 			LedgerLine(
 				party_ledger,
@@ -379,6 +382,7 @@ def sales_voucher(
 	gst: dict | None = None,
 	currency: str = "",
 	party_foreign_amount: float = 0.0,
+	base_currency: str = BASE_CURRENCY,
 ) -> TallyVoucher:
 	"""
 	The Sales voucher (or Credit Note) a Sales Invoice payload describes.
@@ -424,6 +428,7 @@ def sales_voucher(
 		),
 		outward=not is_return,
 		currency=currency,
+		base_currency=base_currency,
 		ledger_lines=(
 			LedgerLine(
 				party_ledger,

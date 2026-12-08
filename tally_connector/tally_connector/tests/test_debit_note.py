@@ -286,9 +286,11 @@ class TestForeignPurchase(PayloadCase):
 	def usd(self, rows=None, taxes=None, total=10620.0, is_return=0, **extra):
 		rows = rows if rows is not None else [row("R1", "A", 10.0, 9000.0, net_amount=100.0)]
 		taxes = taxes if taxes is not None else [frappe._dict(category="Total", account_head="Tax", base_tax_amount_after_discount_amount=1620.0, tax_amount_after_discount_amount=18.0, add_deduct_tax="Add", gst_tax_type="igst")]
-		with patch.object(mapping, "tally_currency", return_value="$") as currency:
+		with patch.object(mapping, "tally_currency", return_value="$") as currency, patch.object(mapping, "tally_base_currency", return_value="₹") as base_currency:
 			payload = self.build(rows=rows, taxes=taxes, total=total, is_return=is_return, currency="USD", conversion_rate=90.0, bill_no="IMP-7", **extra)
 		currency.assert_called_once_with("USD", "T")
+		self.assertEqual(base_currency.call_args.args[1], "T")
+		self.assertEqual(payload["base_currency"], "₹")
 		return payload
 
 	def test_goods_in_dollars_gst_in_rupees_supplier_without_gst(self):

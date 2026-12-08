@@ -194,6 +194,22 @@ class TestReadBack(unittest.TestCase):
 		result = self.read(ok(envelope(voucher(party="Someone Else", lines=GOOD_LINES))))
 		self.assertEqual(result.diffs, ["party: sent 'Abc Supplier', Tally has 'Someone Else'"])
 
+	def test_names_compare_as_tally_reads_them(self):
+		# Live, a client's Tally: the ledger is 'Prason  Foods' (two spaces), ERPNext sent 'Prason Foods';
+		# Tally posted to its own ledger, so the voucher is what was sent.
+		lines = (("abc  SUPPLIER", "118.00"), GOOD_LINES[1], GOOD_LINES[2])
+		result = self.read(ok(envelope(voucher(party="abc  SUPPLIER", lines=lines))))
+		self.assertEqual(result.state, R.MATCH, result.diffs)
+
+	def test_names_that_are_one_ledger_to_tally_add_up(self):
+		sent = R.VoucherShape(
+			party="A", ledger_totals={"Sales GST": Decimal("10"), "sales  gst": Decimal("5")}
+		)
+		found = R.VoucherShape(party="a", ledger_totals={"Sales GST": Decimal("15")})
+		self.assertEqual(R.compare(sent, found), [])
+		found = R.VoucherShape(party="a", ledger_totals={"Sales GST": Decimal("10")})
+		self.assertEqual(R.compare(sent, found), ["ledger 'Sales GST': sent 15, Tally has 10"])
+
 	def test_another_voucher_type_is_a_mismatch(self):
 		sent = R.VoucherShape(party="A", voucher_type="SPIKE Purchase")
 		found = R.VoucherShape(party="A", voucher_type="Purchase")

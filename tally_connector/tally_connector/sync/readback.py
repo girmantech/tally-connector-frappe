@@ -115,10 +115,10 @@ def _add_batches(totals: dict[tuple[str, str, str], Decimal], stock_line) -> Non
 
 
 def _compare_batches(sent: dict, found: dict) -> list[str]:
-	"""Names ignoring case: Tally stores 'lot-d' under an existing 'LOT-D' (verified on TallyPrime)."""
+	"""Names as Tally reads them: it stores 'lot-d' under an existing 'LOT-D' (verified on TallyPrime)."""
 
 	def fold(totals):
-		return {tuple(part.casefold() for part in key): (key, amount) for key, amount in totals.items()}
+		return {tuple(_name_key(part) for part in key): (key, amount) for key, amount in totals.items()}
 
 	def label(names):
 		return f"'{names[0]}' batch '{names[1]}' in '{names[2]}'"
@@ -214,24 +214,44 @@ def shape_from_export(export_xml: str, master_id: str = "") -> VoucherShape | No
 	return shape
 
 
+def _name_key(name: str) -> str:
+	"""Tally's own name match: case and runs of spaces do not count (verified live)."""
+	return " ".join((name or "").split()).casefold()
+
+
+def _by_name(totals: dict) -> dict:
+	"""Ledger totals keyed by Tally's name match; names that are one ledger to Tally add up."""
+	out: dict = {}
+	for name, amount in totals.items():
+		shown, total = out.get(_name_key(name), (name, Decimal(0)))
+		out[_name_key(name)] = (shown, total + amount)
+	return out
+
+
 def compare(sent: VoucherShape, found: VoucherShape) -> list[str]:
 	"""Differences between what we sent and what Tally holds; empty when they agree."""
 	diffs = []
 	# Tally refuses a type it does not know, so a difference here is unexpected: it is checked
 	# because a rule can name a custom type (B3). An empty side has nothing to compare.
-	if sent.voucher_type and found.voucher_type and sent.voucher_type != found.voucher_type:
+	# Names compare as Tally reads them: 'Prason Foods' is its ledger 'Prason  Foods'.
+	if (
+		sent.voucher_type
+		and found.voucher_type
+		and _name_key(sent.voucher_type) != _name_key(found.voucher_type)
+	):
 		diffs.append(f"voucher type: sent '{sent.voucher_type}', Tally has '{found.voucher_type}'")
-	if sent.party != found.party:
+	if _name_key(sent.party) != _name_key(found.party):
 		diffs.append(f"party: sent '{sent.party}', Tally has '{found.party}'")
-	for ledger in sorted(set(sent.ledger_totals) | set(found.ledger_totals)):
-		a = sent.ledger_totals.get(ledger)
-		b = found.ledger_totals.get(ledger)
+	sent_by, found_by = _by_name(sent.ledger_totals), _by_name(found.ledger_totals)
+	for key in sorted(set(sent_by) | set(found_by)):
+		a = sent_by.get(key)
+		b = found_by.get(key)
 		if a is None:
-			diffs.append(f"ledger '{ledger}': not sent, Tally has {b}")
+			diffs.append(f"ledger '{b[0]}': not sent, Tally has {b[1]}")
 		elif b is None:
-			diffs.append(f"ledger '{ledger}': sent {a}, missing in Tally")
-		elif a != b:
-			diffs.append(f"ledger '{ledger}': sent {a}, Tally has {b}")
+			diffs.append(f"ledger '{a[0]}': sent {a[1]}, missing in Tally")
+		elif a[1] != b[1]:
+			diffs.append(f"ledger '{a[0]}': sent {a[1]}, Tally has {b[1]}")
 	if sent.stock_lines != found.stock_lines:
 		diffs.append(f"stock lines: sent {sent.stock_lines}, Tally has {found.stock_lines}")
 	if sent.batch_totals:

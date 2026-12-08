@@ -44,7 +44,8 @@ class TestWire(unittest.TestCase):
 		self.assertEqual(response_text(reply), page)
 
 	def test_a_response_without_bytes_falls_back_to_text(self):
-		reply = MagicMock(); reply.text = "<ENVELOPE/>"
+		reply = MagicMock()
+		reply.text = "<ENVELOPE/>"
 		self.assertEqual(response_text(reply), "<ENVELOPE/>")
 
 

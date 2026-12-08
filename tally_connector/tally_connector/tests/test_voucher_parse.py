@@ -72,7 +72,7 @@ class TestPaymentVoucherParse(unittest.TestCase):
 
 	def test_bank_line_empty_bill_allocation_is_dropped(self):
 		# Tally sends an empty BILLALLOCATIONS.LIST on the Cash line; it must not become a bill.
-		cash = [e for e in self.by_number["41"].entries if e.ledger == "Cash"][0]
+		cash = next(e for e in self.by_number["41"].entries if e.ledger == "Cash")
 		self.assertEqual(cash.bills, ())
 
 	def test_back_dated_voucher_keeps_its_own_date(self):
@@ -113,19 +113,19 @@ class TestPaymentVoucherParse(unittest.TestCase):
 
 	def test_on_account_bill_is_kept(self):
 		# An On Account allocation has a BILLTYPE but no NAME.
-		party = [e for e in self.by_number["7"].entries if e.ledger == "Abc Supplier"][0]
+		party = next(e for e in self.by_number["7"].entries if e.ledger == "Abc Supplier")
 		self.assertEqual([(b.bill_type, b.amount) for b in party.bills], [("On Account", 600.0)])
 
 
 	def bills(self, number, ledger):
-		entry = [e for e in self.by_number[number].entries if e.ledger == ledger][0]
+		entry = next(e for e in self.by_number[number].entries if e.ledger == ledger)
 		return list(entry.bills)
 
 	def test_signed_amount_is_debit_positive_like_the_entry(self):
 		# Tally: bill AMOUNT -178.00 on the party debit; the entry itself is +178.
 		(bill,) = self.bills("41", "Abc Supplier")
 		self.assertEqual((bill.amount, bill.signed_amount), (178.0, 178.0))
-		party = [e for e in self.by_number["41"].entries if e.ledger == "Abc Supplier"][0]
+		party = next(e for e in self.by_number["41"].entries if e.ledger == "Abc Supplier")
 		self.assertEqual(bill.signed_amount, party.amount)
 
 	def test_bill_date_is_the_settled_bills_date_not_the_vouchers(self):

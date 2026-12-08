@@ -114,8 +114,9 @@ def tax(amount, account="Tax"):
 class PayloadCase(IntegrationTestCase):
 	original_log = ("LOG-ORIG", "Synced", '{"bill_ref": "SUP-BILL-7"}')
 
-	def build(self, rows=None, taxes=(tax(-36.0),), total=-236.0, is_return=1, update_stock=1, stock=1, **extra):
+	def build(self, rows=None, taxes=None, total=-236.0, is_return=1, update_stock=1, stock=1, **extra):
 		rows = rows if rows is not None else [row("R1", "A", -2.0, -200.0)]
+		taxes = taxes if taxes is not None else (tax(-36.0),)
 		# A SimpleNamespace, because dict.items would hide the field of that name.
 		pi = SimpleNamespace(
 			name="PI-RET-1", docstatus=1, is_return=is_return, is_paid=0, company="X", items=rows,

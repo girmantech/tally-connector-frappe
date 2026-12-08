@@ -20,8 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from tally_connector.tally_connector.sync import readback
-from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync import readback, routing
 from tally_connector.tally_connector.sync.outbox import (
 	DIRECTION_TALLY_TO_ERP,
 	MappingError,
@@ -128,7 +127,7 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 		if mode == IDLE and not recheck:
 			message = _("No change in Tally since the last pull.")
 			_save_cursor(tally_company, side, result=message)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 			return {"ok": True, "mode": mode, "message": message, "created": 0, "skipped": 0, "failed": 0}
 
 		state = frappe._dict(counts={"created": 0, "skipped": 0, "failed": 0}, out_of_window=0, deleted=0, rechecked=0, more=0)
@@ -149,7 +148,7 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 			counter=counter if covered else None,
 			recheck_on=now_datetime() if covered and (mode in (FULL, RESET) or recheck) and not state.more else None,
 		)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		return {"ok": True, "mode": RECHECK if recheck and mode == IDLE else mode, "message": message, "out_of_window": state.out_of_window, "deleted": state.deleted, **state.counts}
 	finally:
 		try:
@@ -178,7 +177,7 @@ def _pull_failed(error: str, config, manual: bool, tally_company: str, side: str
 		frappe.throw(_("Could not read {0} from Tally: {1}").format(config.noun, error))
 	frappe.log_error(title=f"Tally Connector: {config.noun} pull rejected", message=error)
 	_save_cursor(tally_company, side, result=_("Failed: {0}").format(error)[:1000])
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	return {"ok": False, "message": error, **(counts or {"created": 0, "skipped": 0, "failed": 0})}
 
 
@@ -384,7 +383,7 @@ def process_payment_voucher(voucher: VoucherRecord, settings, *, raw_response: s
 		pe = build_payment_entry(voucher, settings) if side == PAY else build_receipt_entry(voucher, settings)
 		pe.insert(ignore_permissions=True)
 		pe.submit()
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	except Exception as exc:
 		frappe.db.rollback()
 		error = str(exc) or type(exc).__name__
@@ -940,11 +939,11 @@ def _note_change_after_import(log_name: str, voucher: VoucherRecord) -> None:
 	else:
 		if current and not stored_alter:
 			frappe.db.set_value("Tally Sync Log", log_name, "tally_alter_id", current, update_modified=False)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		return
 
 	frappe.db.set_value("Tally Sync Log", log_name, {"tally_change": new_change, "tally_alter_id": current})
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	from tally_connector.tally_connector.sync.notify import notify_tally_change
 
@@ -995,7 +994,7 @@ def _flag_deleted_vouchers(client, tally_company: str, start, end, seen_guids: s
 		if looked.state == readback.FOUND and looked.shape.guid == row.tally_guid:
 			continue
 		frappe.db.set_value("Tally Sync Log", row.name, "tally_change", TALLY_DELETED)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		from tally_connector.tally_connector.sync.notify import notify_tally_change
 
 		notify_tally_change(row.name, TALLY_DELETED)
@@ -1057,7 +1056,7 @@ def _write_inbound_log(
 		)
 	log.flags.ignore_links = True
 	log.save(ignore_permissions=True) if name else log.insert(ignore_permissions=True)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	# Polls retry Failed vouchers every few minutes; only alert when the reason is new.
 	if status == "Failed" and log.error_message != previous_error:

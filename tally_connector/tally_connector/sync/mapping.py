@@ -361,8 +361,7 @@ def tally_currency(erp_currency: str, tally_company: str) -> str:
 	if not hits:
 		raise MappingError(
 			_(
-				"Currency {0} is not among Tally company {1}'s currencies. Create it in Tally with the "
-				"symbol \"{2}\", then run Discover Ledgers in Tally Settings."
+				"Currency {0} is not among Tally company {1}'s currencies. Create it in Tally with the symbol '{2}', then run Discover Ledgers in Tally Settings."
 			).format(erp_currency, tally_company, symbol or erp_currency)
 		)
 	raise MappingError(_("Currency {0} matches several Tally currencies: {1}.").format(erp_currency, sorted(hits)))

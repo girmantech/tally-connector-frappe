@@ -24,7 +24,12 @@ from frappe.utils import cint, flt
 
 from tally_connector.tally_connector.sync import documents
 from tally_connector.tally_connector.sync.gst_header import party_gst_header
-from tally_connector.tally_connector.sync.outbox import MappingError, find_log, narration_with_remote_id, voucher_remote_id
+from tally_connector.tally_connector.sync.outbox import (
+	MappingError,
+	find_log,
+	narration_with_remote_id,
+	voucher_remote_id,
+)
 from tally_connector.tally_connector.voucher_model import AGAINST_REF, NEW_REF, TallyVoucher
 from tally_connector.tally_connector.xml_builder import sales_voucher
 
@@ -164,7 +169,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	# A tax row may split into rate-wise ledgers; each part is checked like a whole row was.
 	tax_lines = resolve_tax_lines(si, taxes, tally_company)
 	assert_gst_ledgers(
-		[(t.get("gst_tax_type"), t.account_head, ledger) for t, parts in zip(taxes, tax_lines) for ledger, _part in parts],
+		[(t.get("gst_tax_type"), t.account_head, ledger) for t, parts in zip(taxes, tax_lines, strict=True) for ledger, _part in parts],
 		tally_company,
 	)
 
@@ -217,7 +222,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 		ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + flt(row.base_net_amount, 2)
 		if foreign:
 			ledger_foreign[ledger] = ledger_foreign.get(ledger, 0.0) + flt(row.net_amount, 2)
-	for t, parts in zip(taxes, tax_lines):
+	for t, parts in zip(taxes, tax_lines, strict=True):
 		sign = -1 if t.get("add_deduct_tax") == "Deduct" else 1
 		base_total = flt(t.base_tax_amount_after_discount_amount, 2)
 		for ledger, part in parts:

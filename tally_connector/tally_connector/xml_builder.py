@@ -9,8 +9,8 @@ import re
 from xml.sax.saxutils import escape
 
 from tally_connector.tally_connector.voucher_model import (
-	BASE_CURRENCY,
 	ACCOUNTING_VIEW,
+	BASE_CURRENCY,
 	BatchAllocation,
 	BillAllocation,
 	GstHeader,

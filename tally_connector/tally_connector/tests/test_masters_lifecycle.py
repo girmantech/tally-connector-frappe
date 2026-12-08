@@ -16,7 +16,6 @@ from tally_connector.tally_connector.tests.helpers import (
 	ok_response,
 )
 
-
 EXTRA_TEST_RECORD_DEPENDENCIES = ["Company"]
 
 

@@ -169,7 +169,8 @@ class TestWiring(IntegrationTestCase):
 			update_stock=0, get=lambda f, d=None: {"taxes": [tax]}.get(f, d),
 		)
 		real = frappe.get_cached_value
-		cached = lambda d, *a, **k: "INR" if d == "Company" else real(d, *a, **k)
+		def cached(d, *a, **k):
+			return "INR" if d == "Company" else real(d, *a, **k)
 		with (
 			patch("frappe.get_cached_value", side_effect=cached),
 			patch("tally_connector.tally_connector.sync.payment_entry.assert_company_mapped"),

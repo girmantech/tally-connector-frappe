@@ -47,7 +47,7 @@ class TestStockMasterRules(IntegrationTestCase):
 			doc = frappe._dict(doctype=doctype, name=f"X-{doctype}")
 			M.on_insert(doc)
 			M.on_update(doc)
-		for fn, spy in spies.items():
+		for _fn, spy in spies.items():
 			spy.assert_not_called()
 
 	def test_with_the_rule_on_insert_and_update_push(self):

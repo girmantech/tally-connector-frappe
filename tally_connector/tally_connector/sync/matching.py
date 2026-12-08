@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 
 from tally_connector.tally_connector.xml_reader import LedgerRecord
 
-
 MAPPED = "Mapped"
 UNMAPPED = "Unmapped"
 AMBIGUOUS = "Ambiguous"

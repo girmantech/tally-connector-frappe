@@ -3,6 +3,7 @@
 
 """How payment_inbound.pull_payments cuts the window into requests and when it moves the cursor."""
 
+import itertools
 import unittest
 from unittest.mock import patch
 
@@ -30,7 +31,7 @@ class TestSlices(unittest.TestCase):
 
 	def test_slices_are_contiguous_and_never_overlap(self):
 		slices = P._slices(getdate("2026-09-06"), getdate(TODAY))
-		for (_, previous_end), (next_start, _) in zip(slices, slices[1:]):
+		for (_, previous_end), (next_start, _) in itertools.pairwise(slices):
 			self.assertEqual((next_start - previous_end).days, 1)
 		self.assertTrue(all((end - start).days + 1 <= P.SLICE_DAYS for start, end in slices))
 

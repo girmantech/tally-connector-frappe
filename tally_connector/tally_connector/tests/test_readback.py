@@ -182,7 +182,7 @@ class TestReadBack(unittest.TestCase):
 		self.assertEqual(self.read(ok(envelope(voucher(lines=lines)))).state, R.MISMATCH)
 
 	def test_an_extra_ledger_is_a_mismatch(self):
-		lines = GOOD_LINES + (("Cash", "5.00"),)
+		lines = (*GOOD_LINES, ("Cash", "5.00"))
 		result = self.read(ok(envelope(voucher(lines=lines))))
 		self.assertEqual(result.diffs, ["ledger 'Cash': not sent, Tally has 5.00"])
 

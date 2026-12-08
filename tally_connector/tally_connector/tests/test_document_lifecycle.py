@@ -20,7 +20,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tally_connector.sync import circuit, payment_entry as PE, purchase_invoice as PI
+from tally_connector.tally_connector.sync import circuit
+from tally_connector.tally_connector.sync import payment_entry as PE
+from tally_connector.tally_connector.sync import purchase_invoice as PI
 from tally_connector.tally_connector.sync.outbox import MappingError
 from tally_connector.tally_connector.tests.helpers import configure_settings, isolate_from_workers
 

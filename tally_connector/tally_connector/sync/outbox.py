@@ -9,9 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from tally_connector.tally_connector.sync import circuit
-from tally_connector.tally_connector.sync import readback
-from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync import circuit, readback, routing
 from tally_connector.tally_connector.sync.errors import (
 	MAX_ATTEMPTS,
 	classify_failure,
@@ -444,7 +442,7 @@ def mark_synced(
 	_save_log(log)
 	set_source_fields(log.reference_doctype, log.reference_name, "Synced", guid=guid, error="")
 	frappe.db.set_single_value("Tally Settings", "last_successful_push_on", now_datetime(), update_modified=False)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	wake_dependents(log_name, "Synced")
 
 
@@ -464,7 +462,7 @@ def mark_failed(log_name: str, error: str, response_xml: str = "", *, notify: bo
 		guid=tally_ref(log),
 		error=log.error_message,
 	)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	if notify:
 		from tally_connector.tally_connector.sync.notify import notify_sync_failure
 
@@ -488,7 +486,7 @@ def set_waiting_on(log_name: str, blocking_log_name: str, message: str = ""):
 	log.error_message = (message or _("Waiting for a linked master to sync to Tally first."))[:1000]
 	log.next_retry_on = endpoint_retry_datetime()
 	_save_log(log)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def wake_dependents(log_name: str, resolved_status: str):
@@ -511,7 +509,7 @@ def wake_dependents(log_name: str, resolved_status: str):
 	if resolved_status == "Synced":
 		for dep_name in dependents:
 			frappe.db.set_value("Tally Sync Log", dep_name, "waiting_on_sync_log", "", update_modified=False)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		for dep_name in dependents:
 			enqueue_process_sync_log(dep_name, force=True)
 		return
@@ -545,7 +543,7 @@ def hold_for_endpoint(log_name: str, error: str, response_xml: str = ""):
 		guid=tally_ref(log),
 		error=log.error_message,
 	)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def on_endpoint_unreachable(error: str):
@@ -691,7 +689,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 		blocking_status = frappe.db.get_value("Tally Sync Log", log.waiting_on_sync_log, "status")
 		if blocking_status == "Synced":
 			log.db_set("waiting_on_sync_log", "", update_modified=False)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 			log.reload()
 		elif blocking_status == "Failed":
 			blocking_error = (
@@ -715,7 +713,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 			# Blocking log is still Pending/In Progress (or has vanished) -- keep waiting
 			# without spending an attempt or touching Tally.
 			log.db_set("next_retry_on", endpoint_retry_datetime(), update_modified=False)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 			return TallyResponse(
 				ok=False,
 				raw="",
@@ -755,7 +753,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 	# batch produces one dead HTTP call per document on every retry cycle.
 	if circuit.is_open() and not force:
 		log.db_set("next_retry_on", endpoint_retry_datetime(), update_modified=False)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		return TallyResponse(
 			ok=False,
 			raw="",
@@ -768,7 +766,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 	if lock is None:
 		# Another push in flight — leave Pending; scheduler will retry soon
 		log.db_set("next_retry_on", next_retry_datetime(max(int(log.attempts or 0), 1)), update_modified=False)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		return TallyResponse(
 			ok=False,
 			raw="",
@@ -783,7 +781,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 		log.last_attempt_on = now_datetime()
 		log.error_message = ""
 		_save_log(log)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 		client = TallyClient.from_settings(settings)
 		# Never send a request naming a company Tally has not loaded; Tally hangs on it.
@@ -1135,7 +1133,7 @@ def queue_cancel_push(
 	log.synced_on = None
 	_set_last_result(log, "")
 	_save_log(log)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	return log_name
 
 
@@ -1164,5 +1162,5 @@ def abandon_pending_push(reference_doctype: str, reference_name: str) -> str:
 	add_event(log, "Failed", message=log.error_message)
 	_save_log(log)
 	set_source_fields(reference_doctype, reference_name, "Failed", error=message)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	return log_name

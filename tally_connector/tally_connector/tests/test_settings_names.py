@@ -9,10 +9,14 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from tally_connector.tally_connector.sync import purchase_invoice as PI
+from tally_connector.tally_connector.sync import stock_masters as SM
 from tally_connector.tally_connector.sync.outbox import MappingError
-from tally_connector.tally_connector.sync import purchase_invoice as PI, stock_masters as SM
 from tally_connector.tally_connector.tests.helpers import configure_settings, disable_connector
-from tally_connector.tally_connector.xml_builder import build_stock_item_alter_xml, build_stock_item_create_xml
+from tally_connector.tally_connector.xml_builder import (
+	build_stock_item_alter_xml,
+	build_stock_item_create_xml,
+)
 
 COMPANY = "POC Names Co"
 ITEM = dict(company="C", item_name="I", parent="P", base_unit="Nos", gst_hsn_code="8471")

@@ -177,9 +177,8 @@ def _answer_master_lookup(xml: str):
 def ensure_fiscal_year_for_today(company: str = TEST_ERP_COMPANY) -> None:
 	"""_Test Company's fixture Fiscal Years don't cover every calendar year (there is a
 	deliberate gap), so make sure today's falls inside one before posting a voucher."""
-	from frappe.utils import today
-
 	from erpnext.accounts.utils import get_fiscal_year
+	from frappe.utils import today
 
 	try:
 		get_fiscal_year(today(), company=company)

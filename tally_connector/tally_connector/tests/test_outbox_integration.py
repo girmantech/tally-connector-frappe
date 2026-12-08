@@ -20,7 +20,6 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
 from tally_connector.tally_connector.sync import circuit
-from tally_connector.tally_connector.tests.helpers import isolate_from_workers
 from tally_connector.tally_connector.sync.outbox import (
 	MappingError,
 	already_synced,
@@ -33,6 +32,7 @@ from tally_connector.tally_connector.sync.payment_entry import (
 )
 from tally_connector.tally_connector.tasks import retry_due_sync_logs
 from tally_connector.tally_connector.tests.fake_tally import FakeTally
+from tally_connector.tally_connector.tests.helpers import isolate_from_workers
 from tally_connector.tally_connector.xml_builder import (
 	build_payment_voucher_xml,
 	build_voucher_cancel_xml,

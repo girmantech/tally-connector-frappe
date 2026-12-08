@@ -54,6 +54,9 @@ ignore = [
     "F405", # can't detect undefined names from * import
     "F722", # syntax error in forward type annotation
     "W191", # indentation contains tabs
+    "RUF001", # ambiguous unicode in strings: Tally text carries ₹, – and mojibake on purpose
+    "RUF002", # ambiguous unicode in docstrings, as above
+    "RUF003", # ambiguous unicode in comments, as above
     "UP030", # Use implicit references for positional format fields (translations)
     "UP031", # Use format specifiers instead of percent format
     "UP032", # Use f-string instead of `format` call (translations)

@@ -18,7 +18,12 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.sync import circuit, outbox
-from tally_connector.tally_connector.sync.outbox import narration_with_remote_id, process_sync_log, site_key, voucher_remote_id
+from tally_connector.tally_connector.sync.outbox import (
+	narration_with_remote_id,
+	process_sync_log,
+	site_key,
+	voucher_remote_id,
+)
 from tally_connector.tally_connector.tests.fake_tally import FakeTally
 from tally_connector.tally_connector.tests.helpers import isolate_from_workers
 from tally_connector.tally_connector.xml_builder import build_payment_voucher_xml, make_remote_id

@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tally_connector.sync import circuit, documents as D
+from tally_connector.tally_connector.sync import circuit
+from tally_connector.tally_connector.sync import documents as D
 from tally_connector.tally_connector.sync.outbox import VOUCHER_DOCTYPES, MappingError
 from tally_connector.tally_connector.tests.helpers import configure_settings, isolate_from_workers
 from tally_connector.tally_connector.tests.test_document_lifecycle import FakeDoc
@@ -24,7 +26,7 @@ class WidgetAdapter(D.DocumentAdapter):
 	doctype = DOCTYPE
 	voucher_type_name = "Journal"
 	payload_key = "widget"
-	calls: list = []
+	calls: ClassVar[list] = []
 
 	def rule_document(self, doc):
 		return "Purchase Invoice"  # borrowed: the rule Select has no option for a made-up document

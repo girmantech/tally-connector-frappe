@@ -14,7 +14,10 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.sync import stock_masters as M
-from tally_connector.tally_connector.xml_builder import build_stock_item_alter_xml, build_stock_item_create_xml
+from tally_connector.tally_connector.xml_builder import (
+	build_stock_item_alter_xml,
+	build_stock_item_create_xml,
+)
 
 KW = dict(company="Co", item_name="I", parent="G", base_unit="Nos")
 SETTINGS = frappe._dict(tally_company="Co", gst_applicable_from="")

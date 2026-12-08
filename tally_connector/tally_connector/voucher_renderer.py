@@ -20,8 +20,8 @@ from datetime import date
 
 from tally_connector.tally_connector.voucher_model import (
 	InventoryLine,
-	VoucherCancel,
 	TallyVoucher,
+	VoucherCancel,
 	deemed_positive,
 	forex_amount,
 	forex_rate,

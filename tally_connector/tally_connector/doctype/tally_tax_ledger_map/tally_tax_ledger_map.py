@@ -6,7 +6,11 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
-from tally_connector.tally_connector.sync.mapping import RATE_PRECISION, make_unique_key, tally_company_from_settings
+from tally_connector.tally_connector.sync.mapping import (
+	RATE_PRECISION,
+	make_unique_key,
+	tally_company_from_settings,
+)
 
 
 class TallyTaxLedgerMap(Document):

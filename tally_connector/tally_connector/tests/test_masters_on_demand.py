@@ -119,7 +119,8 @@ class TestOldRefusalsBecomeSkipped(IntegrationTestCase):
 		gstin = self.log("Supplier", "Failed", "Not created in Tally: GSTIN 27AAA is already on Tally ledger 'Y'.")
 		inbound = self.log("Payment Entry", "Failed", "most likely came from Tally under another name", direction="Tally to ERPNext")
 		skip_old_master_refusals.execute()
-		get = lambda n: frappe.db.get_value("Tally Sync Log", n, ["status", "last_result"])
+		def get(n):
+			return frappe.db.get_value("Tally Sync Log", n, ["status", "last_result"])
 		self.assertEqual(get(date_rule)[0], "Skipped")
 		self.assertIn("was Failed", get(date_rule)[1])
 		self.assertEqual(get(never)[0], "Skipped")

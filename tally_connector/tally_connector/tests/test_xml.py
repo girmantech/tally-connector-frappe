@@ -350,7 +350,7 @@ class TestTallyClientHeaders(unittest.TestCase):
 		self.assertTrue(result.ok)
 		self.assertEqual(result.guid, "99")
 		# Ensure no forced :port append on full URL
-		args, kwargs = mock_post.call_args
+		args, _kwargs = mock_post.call_args
 		self.assertEqual(args[0], "http://192.168.1.10:9000")
 
 

@@ -15,8 +15,17 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.sync import mapping
-from tally_connector.tally_connector.sync.gst_header import party_gst_header, state_of_place_of_supply, tally_state
-from tally_connector.tally_connector.sync.mapping import RATE_MAP_DOCTYPE, resolve_tax_lines, row_rate_shares, suggest_rate_maps
+from tally_connector.tally_connector.sync.gst_header import (
+	party_gst_header,
+	state_of_place_of_supply,
+	tally_state,
+)
+from tally_connector.tally_connector.sync.mapping import (
+	RATE_MAP_DOCTYPE,
+	resolve_tax_lines,
+	row_rate_shares,
+	suggest_rate_maps,
+)
 from tally_connector.tally_connector.sync.outbox import MappingError
 from tally_connector.tally_connector.sync.purchase_invoice import purchase_voucher_from_payload
 from tally_connector.tally_connector.voucher_renderer import render_import

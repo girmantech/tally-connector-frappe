@@ -109,8 +109,8 @@ def link_of(log) -> dict:
 
 def linked_name(doctype: str, name: str) -> str:
 	"""Tally's own name for a master linked in the current company, else ""."""
-	from tally_connector.tally_connector.sync.outbox import DIRECTION_ERP_TO_TALLY
 	from tally_connector.tally_connector.sync import routing
+	from tally_connector.tally_connector.sync.outbox import DIRECTION_ERP_TO_TALLY
 
 	row = frappe.db.get_value(
 		"Tally Sync Log",
@@ -204,7 +204,7 @@ def _ledger_with_gstin(client, company: str, gstin: str) -> Outcome | None:
 	try:
 		holders = [rec.name for rec in parse_ledgers(result.raw or "")]
 	except ValueError as exc:
-		return Outcome(REFUSE, message=_("Could not read Tally's ledgers for GSTIN {0}: {1}").format(gstin, exc))
+		return Outcome(REFUSE, message=_("Could not read Tally's ledgers for GSTIN {0}: {1}").format(gstin, str(exc)))
 	if not holders:
 		return Outcome(CREATE)
 	return Outcome(

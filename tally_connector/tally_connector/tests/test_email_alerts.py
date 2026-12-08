@@ -9,7 +9,11 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.sync import notify
-from tally_connector.tally_connector.tests.helpers import configure_settings, disable_connector, isolate_from_workers
+from tally_connector.tally_connector.tests.helpers import (
+	configure_settings,
+	disable_connector,
+	isolate_from_workers,
+)
 
 EXTRA_TEST_RECORD_DEPENDENCIES = ["Company"]
 

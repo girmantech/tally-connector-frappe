@@ -140,7 +140,7 @@ def sync_uom(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("UOM", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued UOM for Tally Unit sync. Sync Log {0} is Pending.").format(log_name)
@@ -226,7 +226,7 @@ def sync_item_group(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("Item Group", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued Item Group for Tally Stock Group sync. Sync Log {0} is Pending.").format(log_name)
@@ -328,7 +328,7 @@ def sync_item(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("Item", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued Item for Tally Stock Item sync. Sync Log {0} is Pending.").format(log_name)

@@ -22,10 +22,7 @@ def notify_sync_failure(log_name: str, error: str):
 		subject = _("Tally sync failed: {0} {1}").format(log.reference_doctype, subject_ref)
 		# Never include tunnel secrets / auth header values
 		message = _(
-			"<p>Tally sync failed for <b>{0}</b> <b>{1}</b>.</p>"
-			"<p>Sync Log: <a href=\"{2}\">{3}</a></p>"
-			"<p>Error: {4}</p>"
-			"<p>Check Tally Settings (URL, tunnel auth) and that Tally + tunnel are running.</p>"
+			'<p>Tally sync failed for <b>{0}</b> <b>{1}</b>.</p><p>Sync Log: <a href="{2}">{3}</a></p><p>Error: {4}</p><p>Check Tally Settings (URL, tunnel auth) and that Tally + tunnel are running.</p>'
 		).format(
 			frappe.utils.escape_html(log.reference_doctype),
 			frappe.utils.escape_html(subject_ref),
@@ -62,18 +59,14 @@ def notify_tally_change(log_name: str, change: str):
 			if pe_ref
 			else _("(none)")
 		)
-		message = (
-			_("<p>Payment voucher <b>{0}</b> was changed in Tally after it was imported: <b>{1}</b>.</p>").format(
-				frappe.utils.escape_html(voucher), frappe.utils.escape_html(_(change))
-			)
-			+ _("<p>Payment Entry: {0}</p>").format(pe_link)
-			+ _("<p>Sync Log: <a href=\"{0}\">{1}</a></p>").format(
-				get_url_to_form("Tally Sync Log", log_name), frappe.utils.escape_html(log_name)
-			)
-			+ _(
-				"<p>The Payment Entry has <b>not</b> been changed. Check it against Tally and cancel or amend it "
-				"if needed, then clear <i>Changed in Tally</i> on the Sync Log.</p>"
-			)
+		message = _(
+			'<p>Payment voucher <b>{0}</b> was changed in Tally after it was imported: <b>{1}</b>.</p><p>Payment Entry: {2}</p><p>Sync Log: <a href="{3}">{4}</a></p><p>The Payment Entry has <b>not</b> been changed. Check it against Tally and cancel or amend it if needed, then clear <i>Changed in Tally</i> on the Sync Log.</p>'
+		).format(
+			frappe.utils.escape_html(voucher),
+			frappe.utils.escape_html(_(change)),
+			pe_link,
+			get_url_to_form("Tally Sync Log", log_name),
+			frappe.utils.escape_html(log_name),
 		)
 		frappe.sendmail(
 			recipients=recipients,

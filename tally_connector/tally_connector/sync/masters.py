@@ -167,7 +167,7 @@ def sync_party_ledger(doctype: str, name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields(doctype, name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued {0} ledger for Tally sync. Sync Log {1} is Pending.").format(doctype, log_name)

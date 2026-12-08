@@ -15,9 +15,8 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tally_connector.sync import mapping
+from tally_connector.tally_connector.sync import mapping, stock_masters
 from tally_connector.tally_connector.sync import purchase_invoice as PI
-from tally_connector.tally_connector.sync import stock_masters
 from tally_connector.tally_connector.sync.outbox import MappingError
 
 
@@ -73,7 +72,8 @@ class TestPayload(IntegrationTestCase):
 			return real_all(doctype, *a, **k)
 
 		refs = {"Stock": "Purchase", "Freight": "Freight Inward", "Tax": "Input Tax", "RO": "Rounded Off"}
-		mapped = lambda items, tally_company=None: {r: refs[r[1]] for r in items}
+		def mapped(items, tally_company=None):
+			return {r: refs[r[1]] for r in items}
 		with (
 			patch("frappe.get_cached_value", side_effect=cached),
 			patch("frappe.get_all", side_effect=get_all),

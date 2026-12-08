@@ -10,8 +10,7 @@ from datetime import timedelta
 import frappe
 from frappe.utils import add_days, now_datetime
 
-from tally_connector.tally_connector.sync import circuit
-from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync import circuit, routing
 from tally_connector.tally_connector.sync.outbox import (
 	enqueue_process_sync_log,
 	get_settings,
@@ -19,7 +18,6 @@ from tally_connector.tally_connector.sync.outbox import (
 	on_endpoint_unreachable,
 )
 from tally_connector.tally_connector.tally_client import TallyClient
-
 
 ORPHAN_GRACE_MINUTES = 10
 
@@ -107,7 +105,7 @@ def _recover_stuck_in_progress(now):
 			update_modified=False,
 		)
 	if stuck:
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def check_tunnel_health():
@@ -187,7 +185,7 @@ def purge_synced_xml():
 		)
 
 	if synced or failed:
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def discover_tally_masters():
@@ -201,7 +199,7 @@ def discover_tally_masters():
 	def discover():
 		try:
 			run_discovery(settings)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		except Exception:
 			frappe.log_error(title="Tally Connector: scheduled discovery failed")
 

@@ -15,14 +15,24 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.api import auto_match_ledgers, discover_masters
-from tally_connector.tally_connector.sync import circuit, documents as D, routing
+from tally_connector.tally_connector.sync import circuit, routing
+from tally_connector.tally_connector.sync import documents as D
 from tally_connector.tally_connector.sync import masters as M
 from tally_connector.tally_connector.sync import payment_inbound as P
 from tally_connector.tally_connector.sync.discovery import run_discovery
-from tally_connector.tally_connector.sync.outbox import already_synced, find_log, get_settings, process_sync_log
+from tally_connector.tally_connector.sync.outbox import (
+	already_synced,
+	find_log,
+	get_settings,
+	process_sync_log,
+)
 from tally_connector.tally_connector.tally_client import TallyResponse
 from tally_connector.tally_connector.tests.fake_tally import FakeTally
-from tally_connector.tally_connector.tests.helpers import configure_settings, disable_connector, isolate_from_workers
+from tally_connector.tally_connector.tests.helpers import (
+	configure_settings,
+	disable_connector,
+	isolate_from_workers,
+)
 from tally_connector.tally_connector.tests.test_document_engine import DOCTYPE, WidgetAdapter
 from tally_connector.tally_connector.tests.test_document_lifecycle import FakeDoc
 

@@ -132,7 +132,7 @@ def build_auth_headers_from_settings(settings) -> dict[str, str]:
 		username = (settings.get("basic_auth_username") or "").strip()
 		password = _get_password_field(settings, "basic_auth_password")
 		if username and password:
-			token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+			token = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
 			headers["Authorization"] = f"Basic {token}"
 		return headers
 

@@ -8,7 +8,6 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
-
 INBOUND_DOCUMENTS = ("Payment Entry (Pay)", "Payment Entry (Receive)")
 VOUCHER_DOCUMENTS = ("Purchase Invoice", "Debit Note", "Sales Invoice", "Credit Note")
 # Each document moves one way only: masters and invoices are ERPNext's, payments are Tally's. A
@@ -208,7 +207,7 @@ class TallySettings(Document):
 			if not frappe.db.exists("Tally Group", {"tally_company": company, "group_name": name, "is_present": 1}):
 				frappe.throw(
 					_("Tally group '{0}' ({1}) is not in the mirror for {2}. Check the spelling, or run Discover Ledgers.").format(
-						name, self.meta.get_label(fieldname), company
+						name, _(self.meta.get_label(fieldname)), company
 					)
 				)
 

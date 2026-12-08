@@ -125,8 +125,9 @@ def tax(amount, account="Tax", gst="cgst"):
 class PayloadCase(IntegrationTestCase):
 	original_log = ("LOG-ORIG", "Synced", '{"bill_ref": "BILL-AS-SENT-1"}')
 
-	def build(self, rows=None, taxes=(tax(180.0),), total=1180.0, is_return=0, update_stock=1, stock=1, batch=0, **extra):
+	def build(self, rows=None, taxes=None, total=1180.0, is_return=0, update_stock=1, stock=1, batch=0, **extra):
 		rows = rows if rows is not None else [row("R1", "A", 2.0, 1000.0)]
+		taxes = taxes if taxes is not None else (tax(180.0),)
 		fields = dict(
 			name="SINV-9", docstatus=1, is_return=is_return, is_pos=0, is_internal_customer=0, write_off_amount=0,
 			loyalty_amount=0, currency="INR", company="X", items=rows, taxes=list(taxes), update_stock=update_stock,

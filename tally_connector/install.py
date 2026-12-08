@@ -32,7 +32,7 @@ def add_sync_rules():
 	if settings.get("sync_rules"):
 		return
 	documents = frappe.get_meta("Tally Sync Rule").get_field("document").options.split("\n")
-	for document in filter(None, documents):
+	for document in [d for d in documents if d]:
 		settings.append("sync_rules", {"document": document, "enabled": 0, "direction": FIXED_DIRECTIONS[document]})
 	settings.save(ignore_permissions=True)
 

@@ -341,9 +341,9 @@ class TestReadBack(IntegrationTestCase):
 	def test_a_line_filed_under_primary_batch_is_a_mismatch(self):
 		xml = (SPIKES / "s5_no_batch_name_export_response.xml").read_text()
 		found = R.shape_from_export(xml, "96")
-		self.assertEqual(list(found.batch_totals)[0][1], "Primary Batch")
+		self.assertEqual(next(iter(found.batch_totals))[1], "Primary Batch")
 		sent = R.VoucherShape(party=found.party, voucher_type=found.voucher_type, ledger_totals=found.ledger_totals, stock_lines=found.stock_lines)
-		sent.batch_totals = {(list(found.batch_totals)[0][0], "LOT-X", "Main Location"): list(found.batch_totals.values())[0]}
+		sent.batch_totals = {(next(iter(found.batch_totals))[0], "LOT-X", "Main Location"): next(iter(found.batch_totals.values()))}
 		diffs = R.compare(sent, found)
 		self.assertEqual(len(diffs), 2)
 		self.assertIn("LOT-X", diffs[0] + diffs[1])

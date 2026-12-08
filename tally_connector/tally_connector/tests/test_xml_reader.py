@@ -12,7 +12,6 @@ from tally_connector.tally_connector.xml_builder import (
 )
 from tally_connector.tally_connector.xml_reader import parse_groups, parse_ledgers
 
-
 LEDGER_XML = """<ENVELOPE>
 <BODY><DATA><COLLECTION>
 <LEDGER NAME="Cash">

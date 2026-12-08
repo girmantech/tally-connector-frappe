@@ -18,7 +18,12 @@ from frappe.tests import IntegrationTestCase
 from tally_connector.tally_connector import xml_builder as X
 from tally_connector.tally_connector.report.tally_balance_comparison import tally_balance_comparison as REPORT
 from tally_connector.tally_connector.sync import balance_compare as BC
-from tally_connector.tally_connector.xml_reader import BillRecord, PartyBalanceRecord, parse_bills, parse_party_balances
+from tally_connector.tally_connector.xml_reader import (
+	BillRecord,
+	PartyBalanceRecord,
+	parse_bills,
+	parse_party_balances,
+)
 
 BALANCES_XML = """<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>1</STATUS></HEADER><BODY><DESC><CMPINFO><LEDGER>5155</LEDGER></CMPINFO></DESC><DATA><COLLECTION>
 <LEDGER NAME="Acme Exports" RESERVEDNAME=""><PARENT TYPE="String">Sundry Debtors</PARENT><CLOSINGBALANCE TYPE="Amount">-1180.00</CLOSINGBALANCE></LEDGER>
@@ -237,7 +242,7 @@ class TestReport(IntegrationTestCase):
 
 	def test_only_differences_hides_matches_and_the_summary_counts(self):
 		rows = [BC.PartyRow("Customer", "A", ["a"], 1.0, 1.0, status=BC.MATCH), BC.PartyRow("Customer", "B", ["b"], 5.0, 1.0, status=BC.DIFFERENT)]
-		_c, (cols, data, _m, _x, summary) = self.run_report(rows, only_differences=1)
+		_c, (_cols, data, _m, _x, summary) = self.run_report(rows, only_differences=1)
 		self.assertEqual([d["tally_ledger"] for d in data], ["B"])
 		self.assertEqual({s["label"]: s["value"] for s in summary}["Total Difference"], 4.0)
 

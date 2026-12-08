@@ -115,7 +115,7 @@ class TestMasterLinks(IntegrationTestCase):
 			self.skipTest("Supplier has no gstin field on this site")
 		supplier = self._supplier(gstin=GSTIN)
 		self.tally.seed_ledger("Other Spelling Pvt Ltd", parent="Sundry Creditors", gstin=GSTIN)
-		log, result = self._push("Supplier", supplier.name)
+		log, _result = self._push("Supplier", supplier.name)
 		self.assertEqual(log.status, "Failed")
 		self.assertIn("'Other Spelling Pvt Ltd'", log.error_message)
 		self.assertEqual(self._imports(), [])

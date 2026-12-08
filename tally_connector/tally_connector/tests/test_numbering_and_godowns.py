@@ -15,7 +15,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tally_connector.sync import documents, mapping, purchase_invoice as PI, sales_invoice as SI
+from tally_connector.tally_connector.sync import documents, mapping
+from tally_connector.tally_connector.sync import purchase_invoice as PI
+from tally_connector.tally_connector.sync import sales_invoice as SI
 from tally_connector.tally_connector.sync.discovery import _discover_voucher_types
 from tally_connector.tally_connector.tally_client import TallyResponse
 from tally_connector.tally_connector.tests.helpers import configure_settings
@@ -76,13 +78,13 @@ class TestSalesReference(IntegrationTestCase):
 		self.assertNotIn("<REFERENCE>", xml)
 
 	def test_reference_can_be_the_invoice_name(self):
-		payload, xml = self.build(reference=RULE.FROM_DOCUMENT_NAME)
+		_payload, xml = self.build(reference=RULE.FROM_DOCUMENT_NAME)
 		self.assertIn("<REFERENCE>SINV-NUM-1</REFERENCE>", xml)
 		self.assertIn("<REFERENCEDATE>20260818</REFERENCEDATE>", xml)
 		self.assertIn("<VOUCHERNUMBER>SINV-NUM-1</VOUCHERNUMBER>", xml)
 
 	def test_tally_can_number_a_sale_itself(self):
-		payload, xml = self.build(voucher_number=RULE.NUMBER_BY_TALLY)
+		_payload, xml = self.build(voucher_number=RULE.NUMBER_BY_TALLY)
 		self.assertNotIn("<VOUCHERNUMBER>", xml)
 
 	def test_a_stored_payload_renders_its_reference(self):

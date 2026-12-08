@@ -8,16 +8,20 @@ from frappe import _
 
 from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.masters import sync_party_ledger as _sync_party_ledger
-from tally_connector.tally_connector.sync.stock_masters import (
-	sync_item as _sync_item,
-	sync_item_group as _sync_item_group,
-	sync_uom as _sync_uom,
-)
 from tally_connector.tally_connector.sync.outbox import get_settings, tally_ref
 from tally_connector.tally_connector.sync.payment_entry import sync_payment_entry as _sync_payment_entry
-from tally_connector.tally_connector.sync.sales_invoice import sync_sales_invoice as _sync_sales_invoice
 from tally_connector.tally_connector.sync.purchase_invoice import (
 	sync_purchase_invoice as _sync_purchase_invoice,
+)
+from tally_connector.tally_connector.sync.sales_invoice import sync_sales_invoice as _sync_sales_invoice
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_item as _sync_item,
+)
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_item_group as _sync_item_group,
+)
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_uom as _sync_uom,
 )
 from tally_connector.tally_connector.tally_client import TallyClient, validate_gateway_url
 
@@ -25,7 +29,7 @@ PARTY_DOCTYPES = ("Customer", "Supplier")
 
 
 @frappe.whitelist()
-def test_connection(tally_base_url=None, tally_company=None):
+def test_connection(tally_base_url: str | None = None, tally_company: str | None = None):
 	"""Probe Tally via the same client stack as production pushes (URL + auth headers)."""
 	settings = get_settings()
 	if not settings:
@@ -191,7 +195,7 @@ def _require_settings_write():
 
 
 @frappe.whitelist()
-def fetch_tally_companies(existing_rows=None, tally_base_url=None):
+def fetch_tally_companies(existing_rows: str | list | None = None, tally_base_url: str | None = None):
 	"""List loaded Tally companies and merge into Tally Settings. Does not drop mapped rows."""
 	_require_settings_write()
 	from tally_connector.tally_connector.sync.companies import fetch_and_merge_companies
@@ -200,13 +204,17 @@ def fetch_tally_companies(existing_rows=None, tally_base_url=None):
 
 
 @frappe.whitelist()
-def pull_tally_payments(from_date=None):
+def pull_tally_payments(from_date: str | None = None):
 	"""
 	Import Tally Payment and Receipt vouchers now (same as the scheduled poll), for each side whose
 	Sync Rule is on. from_date overrides the window start.
 	"""
 	_require_settings_write()
-	from tally_connector.tally_connector.sync.outbox import DIRECTION_TALLY_TO_ERP, get_settings, is_rule_enabled
+	from tally_connector.tally_connector.sync.outbox import (
+		DIRECTION_TALLY_TO_ERP,
+		get_settings,
+		is_rule_enabled,
+	)
 	from tally_connector.tally_connector.sync.payment_inbound import PAY, SIDES, pull_payments
 
 	settings = get_settings()

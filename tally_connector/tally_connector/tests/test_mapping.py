@@ -1,10 +1,10 @@
 # Copyright (c) 2026, GirmanTech and contributors
 # For license information, please see license.txt
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
-
-from unittest.mock import patch
 
 from tally_connector.tally_connector.sync import mapping
 from tally_connector.tally_connector.sync.mapping import apply_decision, make_unique_key

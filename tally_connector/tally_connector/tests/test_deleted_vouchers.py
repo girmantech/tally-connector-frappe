@@ -88,8 +88,12 @@ class TestDeletedVouchers(IntegrationTestCase):
 		self.assertEqual(self.change(doc), "Deleted in Tally")
 		self.notify.assert_called_once_with(doc.name, "Deleted in Tally")
 		self.assertIn("$MasterId = 66", client.requests[0])
+		# Its own day first, then every year; gone only when neither holds it.
+		day = v.date.replace("-", "")
+		self.assertIn(f'<SVFROMDATE TYPE="Date">{day}</SVFROMDATE>', client.requests[0])
+		self.assertIn('<SVFROMDATE TYPE="Date">19900401</SVFROMDATE>', client.requests[1])
 		self.assertEqual(self.flag(client), 0, "already flagged: no lookup, no second mail")
-		self.assertEqual(len(client.requests), 1)
+		self.assertEqual(len(client.requests), 2)
 		self.notify.assert_called_once()
 
 	def test_a_voucher_seen_in_the_window_is_not_a_candidate(self):
@@ -103,6 +107,15 @@ class TestDeletedVouchers(IntegrationTestCase):
 		doc, v = self.imported("41")
 		client = FakeClient(ok(export_with(v.guid, v.masterid)))
 		self.assertEqual(self.flag(client), 0)
+		self.assertEqual(self.change(doc), "")
+		self.notify.assert_not_called()
+
+	def test_a_voucher_whose_date_was_changed_in_tally_is_left_alone(self):
+		# Not on its last known day, but Tally still has it on another date.
+		doc, v = self.imported("41")
+		client = FakeClient(ok(EMPTY), ok(export_with(v.guid, v.masterid)))
+		self.assertEqual(self.flag(client), 0)
+		self.assertEqual(len(client.requests), 2)
 		self.assertEqual(self.change(doc), "")
 		self.notify.assert_not_called()
 
@@ -141,7 +154,7 @@ class TestDeletedVouchers(IntegrationTestCase):
 			docs = [self.imported(n)[0] for n in ("41", "42", "40")]
 			client = FakeClient(*[ok(EMPTY)] * 5)
 			self.assertEqual(self.flag(client), 2)
-			self.assertEqual(len(client.requests), 2)
+			self.assertEqual(len(client.requests), 4, "two lookups each: the day, then every year")
 		self.assertEqual(sum(1 for d in docs if self.change(d)), 2)
 
 	def test_the_check_runs_only_after_every_slice_was_read(self):
@@ -175,7 +188,9 @@ class TestDeletedVouchers(IntegrationTestCase):
 
 		with (
 			patch.object(P, "nowdate", lambda: END),
-			patch.object(P, "_touch_cursor"),
+			patch.object(P, "_company_counter", lambda client, company: (100, "")),
+			patch.object(P, "_cursor", lambda company, side: {}),
+			patch.object(P, "_save_cursor"),
 			patch.object(P, "process_payment_voucher", lambda *a, **k: "skipped"),
 			patch.object(P, "_", lambda text: text),
 			patch("frappe.cache", lambda: _Cache()),
@@ -187,11 +202,13 @@ class TestDeletedVouchers(IntegrationTestCase):
 
 		with (
 			patch.object(P, "nowdate", lambda: END),
-			patch.object(P, "_touch_cursor"),
+			patch.object(P, "_company_counter", lambda client, company: (100, "")),
+			patch.object(P, "_cursor", lambda company, side: {}),
+			patch.object(P, "_save_cursor"),
 			patch.object(P, "process_payment_voucher", lambda *a, **k: "skipped"),
 			patch.object(P, "_", lambda text: text),
 			patch("frappe.cache", lambda: _Cache()),
-			patch.object(P.TallyClient, "from_settings", return_value=FakeClient(*[ok(vouchers_xml()) for _ in range(5)])),
+			patch.object(P.TallyClient, "from_settings", return_value=FakeClient(*[ok(vouchers_xml()) for _ in range(6)])),
 		):
 			result = P.pull_payments(settings, trigger="scheduler")
 		self.assertTrue(result["ok"])

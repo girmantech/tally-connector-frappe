@@ -42,6 +42,16 @@ def configure_settings(**overrides) -> "frappe.Document":
 	for key, value in overrides.items():
 		settings.set(key, value)
 	settings.save(ignore_permissions=True)
+	# Payment Entry (Pay) only comes from Tally, and saving the settings says so. The outbound payment
+	# path is still the engine's reference voucher in many tests, so a test that asks for it gets the row
+	# written as asked. Production cannot reach this state.
+	for row in settings.sync_rules:
+		asked = next((r for r in (overrides.get("sync_rules") or [{"document": d, "direction": "ERPNext to Tally"} for d in DEFAULT_TEST_SYNC_RULES])
+			if (r.get("document") if isinstance(r, dict) else r.document) == row.document), None)
+		wanted = (asked.get("direction") if isinstance(asked, dict) else getattr(asked, "direction", None)) if asked else None
+		if row.document == "Payment Entry (Pay)" and wanted == "ERPNext to Tally" and row.direction != wanted:
+			frappe.db.set_value("Tally Sync Rule", row.name, "direction", wanted, update_modified=False)
+			row.direction = wanted
 	frappe.db.commit()
 	return settings
 
@@ -124,11 +134,44 @@ def mock_tally_responses(*responses: TallyResponse):
 	last = responses[-1] if responses else TallyResponse(ok=False, raw="", error="No mocked response configured")
 
 	def _fake_post_xml(self, xml, timeout=None):
+		lookup = _answer_master_lookup(xml)
+		if lookup is not None:
+			return lookup
 		calls.append(xml)
 		return next(iterator, last)
 
 	with patch("tally_connector.tally_connector.tally_client.TallyClient.post_xml", _fake_post_xml):
 		yield calls
+
+
+def _answer_master_lookup(xml: str):
+	"""
+	Before creating a master the worker looks it up in Tally. Mocked tests are about the
+	create path, so these lookups answer "Tally does not hold it, and the company is loaded", and are
+	not counted in the calls a test asserts on. Link paths are tested with FakeTally.
+	"""
+	from tally_connector.tally_connector.tally_client import parse_tally_response
+
+	if "<TYPE>Object</TYPE>" in xml:
+		return parse_tally_response("<ERRORMSG>Could not find it!</ERRORMSG>\r\n")
+	if "<ID>ListOfCompanies</ID>" in xml:
+		company = frappe.db.get_single_value("Tally Settings", "tally_company") or TEST_TALLY_COMPANY
+		return parse_tally_response(
+			"<ENVELOPE><BODY><DATA><COLLECTION>"
+			f'<COMPANY NAME="{company}"><NAME>{company}</NAME></COMPANY>'
+			"</COLLECTION></DATA></BODY></ENVELOPE>"
+		)
+	if "<ID>ERPNextCompanyCounters</ID>" in xml:
+		# The company check before a push: the configured company is loaded.
+		company = frappe.db.get_single_value("Tally Settings", "tally_company") or TEST_TALLY_COMPANY
+		return parse_tally_response(
+			"<ENVELOPE><BODY><DATA><COLLECTION>"
+			f'<COMPANY NAME="{company}"><NAME>{company}</NAME><ALTVCHID TYPE="Number"> 1</ALTVCHID></COMPANY>'
+			"</COLLECTION></DATA></BODY></ENVELOPE>"
+		)
+	if "<ID>ERPNextGSTINLookup</ID>" in xml:
+		return parse_tally_response("<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>")
+	return None
 
 
 def ensure_fiscal_year_for_today(company: str = TEST_ERP_COMPANY) -> None:

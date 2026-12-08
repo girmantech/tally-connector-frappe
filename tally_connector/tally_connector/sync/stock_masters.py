@@ -10,6 +10,7 @@ from frappe import _
 from frappe.utils import cint
 
 from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync.master_links import linked_name, still_linked
 from tally_connector.tally_connector.sync.outbox import (
 	DIRECTION_ERP_TO_TALLY,
 	MappingError,
@@ -20,6 +21,7 @@ from tally_connector.tally_connector.sync.outbox import (
 	is_connector_enabled,
 	is_rule_enabled,
 	mark_failed,
+	not_needed_yet,
 	queue_dependency,
 	set_source_fields,
 )
@@ -76,6 +78,9 @@ def on_update(doc, method=None):
 
 @routing.per_connection
 def sync_uom(name: str, trigger: str = "manual") -> dict:
+	waiting = not_needed_yet("UOM", name, trigger)
+	if waiting:
+		return waiting
 	doc = frappe.get_doc("UOM", name)
 	settings = get_settings()
 
@@ -153,6 +158,9 @@ def sync_uom(name: str, trigger: str = "manual") -> dict:
 
 @routing.per_connection
 def sync_item_group(name: str, trigger: str = "manual") -> dict:
+	waiting = not_needed_yet("Item Group", name, trigger)
+	if waiting:
+		return waiting
 	doc = frappe.get_doc("Item Group", name)
 	settings = get_settings()
 
@@ -236,6 +244,9 @@ def sync_item_group(name: str, trigger: str = "manual") -> dict:
 
 @routing.per_connection
 def sync_item(name: str, trigger: str = "manual") -> dict:
+	waiting = not_needed_yet("Item", name, trigger)
+	if waiting:
+		return waiting
 	doc = frappe.get_doc("Item", name)
 	settings = get_settings()
 
@@ -359,6 +370,12 @@ def build_uom_payload(doc, settings, *, existing_log=None) -> dict | None:
 	decimals = _decimal_places(doc)
 	remote_id = make_unit_remote_id(tally_company, doc.name)
 
+	linked = still_linked(existing_log, unit_name)
+	if linked:
+		return None
+	if linked is False:
+		existing_log = None
+
 	is_update = bool(existing_log and existing_log.tally_guid)
 	if is_update:
 		prev = _stored_payload(existing_log)
@@ -430,13 +447,21 @@ def build_item_group_payload(doc, settings, *, existing_log=None) -> dict | None
 		parent_is_root=False,
 	)
 	remote_id = make_stock_group_remote_id(tally_company, doc.name)
-	# parent is only truthy when parent_item_group is set and is not itself root (see
-	# _parent_tally_name), so that alone tells us whether the parent group needs to exist
-	# in Tally as its own Stock Group before this one can reference it.
-	depends_on_logs = [d for d in [queue_dependency("Item Group", doc.parent_item_group, sync_item_group)] if d] if parent else []
+
+	linked = still_linked(existing_log, group_name)
+	if linked:
+		return None
+	if linked is False:
+		existing_log = None
 
 	is_update = bool(existing_log and existing_log.tally_guid)
 	if is_update:
+		# parent is only truthy when parent_item_group is set and is not itself root (see
+		# _parent_tally_name), so that alone tells us whether the parent group needs to exist
+		# in Tally as its own Stock Group before this one can reference it.
+		depends_on_logs = (
+			[d for d in [queue_dependency("Item Group", doc.parent_item_group, sync_item_group)] if d] if parent else []
+		)
 		prev = _stored_payload(existing_log)
 		prev_group = (prev.get("group_name") or "").strip()
 		prev_parent = (prev.get("parent") or "").strip()
@@ -470,7 +495,8 @@ def build_item_group_payload(doc, settings, *, existing_log=None) -> dict | None
 		"parent": parent,
 		"remote_id": remote_id,
 		"operation": "create",
-		"depends_on_logs": depends_on_logs,
+		# Queued only if Tally does not hold this group already (sync/master_links.py).
+		"requires": [["Item Group", doc.parent_item_group]] if parent else [],
 	}
 
 
@@ -501,7 +527,8 @@ def _item_base_unit(stock_uom: str) -> str:
 def resolve_stock_item(item_code: str) -> tuple[str, str]:
 	"""(Tally Stock Item name, Tally base unit) ERPNext intends for this Item -- same rules as the master push."""
 	doc = frappe.get_cached_doc("Item", item_code)
-	item_name = (doc.get("tally_stock_item_name") or doc.item_name or doc.name or "").strip()
+	# An item linked to a stock item Tally already held goes by Tally's own name.
+	item_name = linked_name("Item", item_code) or (doc.get("tally_stock_item_name") or doc.item_name or doc.name or "").strip()
 	return item_name, _item_base_unit(doc.stock_uom)
 
 
@@ -522,12 +549,18 @@ def build_item_payload(doc, settings, *, existing_log=None) -> dict | None:
 	remote_id = make_stock_item_remote_id(tally_company, doc.name)
 	gst_hsn_code = (doc.get("gst_hsn_code") or "").strip()
 	gst_applicable_from = str(settings.get("gst_applicable_from") or "")
-	depends_on_logs = _queue_item_dependencies(doc.stock_uom, doc.item_group if parent else "")
 	has_batch_no = cint(doc.get("has_batch_no"))
 	has_expiry_date = cint(has_batch_no and doc.get("has_expiry_date"))
 
+	linked = still_linked(existing_log, item_name)
+	if linked:
+		return None
+	if linked is False:
+		existing_log = None
+
 	is_update = bool(existing_log and existing_log.tally_guid)
 	if is_update:
+		depends_on_logs = _queue_item_dependencies(doc.stock_uom, doc.item_group if parent else "")
 		prev = _stored_payload(existing_log)
 		prev_batch = cint(prev.get("has_batch_no"))
 		prev_expiry = cint(prev.get("has_expiry_date"))
@@ -577,7 +610,8 @@ def build_item_payload(doc, settings, *, existing_log=None) -> dict | None:
 		"operation": "create",
 		"gst_hsn_code": gst_hsn_code,
 		"gst_applicable_from": gst_applicable_from,
-		"depends_on_logs": depends_on_logs,
+		# Queued only if Tally does not hold this item already (sync/master_links.py).
+		"requires": [["UOM", doc.stock_uom]] + ([["Item Group", doc.item_group]] if parent else []),
 		**_batch_flags(has_batch_no, has_expiry_date),
 	}
 

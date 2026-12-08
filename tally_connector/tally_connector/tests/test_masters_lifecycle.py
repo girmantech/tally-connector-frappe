@@ -23,7 +23,7 @@ EXTRA_TEST_RECORD_DEPENDENCIES = ["Company"]
 class IntegrationTestMastersLifecycle(IntegrationTestCase):
 	"""
 	ERPNext is the source of truth for masters: these tests assert that a
-	Customer/Supplier is pushed to Tally on insert/update without ever checking
+	Customer/Supplier goes to Tally when a voucher needs it without ever checking
 	what already exists in Tally, and that repeat pushes are idempotent (diff-based
 	skip on update, no duplicate Create on retry).
 	"""
@@ -44,7 +44,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		supplier = self._new_supplier()
 		configure_settings()
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		self.assertEqual(result["status"], "Pending")
 		log_name = result["log_name"]
 
@@ -65,7 +65,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		supplier = self._new_supplier()
 		configure_settings()
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		with mock_tally_responses(ok_response("9002")):
 			process_sync_log(result["log_name"], force=True)
 
@@ -81,7 +81,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		supplier = self._new_supplier()
 		configure_settings()
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		original_ledger_name = supplier.supplier_name
 		with mock_tally_responses(ok_response("9003")):
 			process_sync_log(result["log_name"], force=True)
@@ -109,7 +109,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		supplier = self._new_supplier()
 		configure_settings()
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		with mock_tally_responses(ok_response("9004")):
 			process_sync_log(result["log_name"], force=True)
 
@@ -129,7 +129,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		supplier = self._new_supplier()
 		configure_settings()
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		with mock_tally_responses(failed_response("Tally rejected the ledger")):
 			process_sync_log(result["log_name"], force=True)
 
@@ -146,7 +146,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		configure_settings()
 		original_name = supplier.supplier_name
 
-		result = sync_party_ledger("Supplier", supplier.name, trigger="insert")
+		result = sync_party_ledger("Supplier", supplier.name, trigger="auto")
 		with mock_tally_responses(ok_response("9005")):
 			process_sync_log(result["log_name"], force=True)
 

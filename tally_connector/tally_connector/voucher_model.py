@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 INVOICE_VIEW = "Invoice Voucher View"
+# Tally's name for the rupee, the company's own currency on a client's Tally and on POC (live).
+BASE_CURRENCY = "₹"
 ACCOUNTING_VIEW = "Accounting Voucher View"
 
 NEW_REF = "New Ref"
@@ -44,6 +46,7 @@ class BillAllocation:
 	name: str
 	amount: float
 	bill_type: str = NEW_REF
+	foreign_amount: float = 0.0  # in the voucher's currency, same sign as ``amount``; 0: plain rupees
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,7 @@ class BatchAllocation:
 	amount: float
 	mfg_date: str = ""
 	expiry_date: str = ""
+	foreign_amount: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,7 @@ class LedgerLine:
 	amount: float
 	is_party: bool = False
 	bills: tuple[BillAllocation, ...] = ()
+	foreign_amount: float = 0.0  # 0 on a line kept in rupees (GST on an export, round-off)
 
 
 @dataclass(frozen=True)
@@ -79,15 +84,33 @@ class InventoryLine:
 	ledger: str
 	godown: str = ""  # empty: the renderer uses the default godown
 	batches: tuple[BatchAllocation, ...] = ()  # empty: Tally files the line under its Primary Batch
+	foreign_amount: float = 0.0
 
 
 @dataclass(frozen=True)
 class GstHeader:
-	"""Voucher-level GST fields. Reserved: the renderer does not write it yet."""
+	"""
+	The party side of a voucher's GST header. Tally fills the company side
+	(registration, company GSTIN and state) itself on import, but not the party side, even when the
+	party ledger holds it (live, POC, 2026-11-26). Empty fields are not written.
+	"""
 
+	registration_type: str = ""  # Tally's own word: "Regular"
+	state: str = ""  # Tally's state name, e.g. "Dadra & Nagar Haveli and Daman & Diu"
+	country: str = ""
 	party_gstin: str = ""
-	place_of_supply: str = ""
-	company_gstin: str = ""
+	place_of_supply: str = ""  # a Tally state name
+
+	def tags(self) -> tuple[tuple[str, str], ...]:
+		"""In the order a client's own vouchers carry them."""
+		pairs = (
+			("GSTREGISTRATIONTYPE", self.registration_type),
+			("STATENAME", self.state),
+			("COUNTRYOFRESIDENCE", self.country),
+			("PARTYGSTIN", self.party_gstin),
+			("PLACEOFSUPPLY", self.place_of_supply),
+		)
+		return tuple((tag, value.strip()) for tag, value in pairs if (value or "").strip())
 
 
 @dataclass(frozen=True)
@@ -105,6 +128,12 @@ class TallyVoucher:
 	reference_date: str = ""  # ISO
 	gst: GstHeader | None = None
 	outward: bool = False  # stock leaves the godown: Debit Note, Sales
+	# Sent as VOUCHERNUMBER when set (Sales, Credit Note). Tally keeps it only if the voucher type's
+	# numbering allows; with automatic ("Default") numbering it assigns its own (live, E2 probe).
+	voucher_number: str = ""
+	# A voucher in a foreign currency: Tally's name for it ("$"), and for the company's own.
+	currency: str = ""
+	base_currency: str = BASE_CURRENCY
 
 	@property
 	def is_invoice(self) -> bool:
@@ -136,6 +165,24 @@ def tally_amount(debit: float, *, view: str = INVOICE_VIEW) -> str:
 	if view == INVOICE_VIEW:
 		text = text or 0.0
 	return f"{text:.2f}"
+
+
+def forex_amount(debit: float, foreign: float, currency: str, *, base: str, view: str = INVOICE_VIEW) -> str:
+	"""
+	The AMOUNT of a foreign currency leg: "-100.00 $ @ ₹ 106.20/ $ = -₹ 10620.00" (a client's form,
+	live on POC). The rupees after "=" are what Tally keeps, even when rate × dollars differs a
+	little; the rate is only shown (Tally keeps 4 decimals). Signs follow tally_amount.
+	"""
+	rupees = tally_amount(debit, view=view)
+	sign = "-" if rupees.startswith("-") else ""
+	rate = abs(float(debit)) / abs(float(foreign))
+	rate_text = f"{rate:.4f}".rstrip("0").rstrip(".")
+	return f"{sign}{abs(float(foreign)):.2f} {currency} @ {base} {rate_text}/ {currency} = {sign}{base} {rupees.lstrip('-')}"
+
+
+def forex_rate(rupees_per_unit: float, foreign_per_unit: float, currency: str, *, base: str, unit: str) -> str:
+	"""RATE of a foreign currency stock line: "10.00 $ = ₹ 900.00/Nos"."""
+	return f"{abs(foreign_per_unit):.2f} {currency} = {base} {abs(rupees_per_unit):.2f}/{unit}"
 
 
 def stock_line_flag(*, outward: bool = False) -> str:

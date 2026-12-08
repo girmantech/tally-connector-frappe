@@ -15,6 +15,7 @@
   "request_timeout_sec",
   "column_break_retention",
   "xml_retention_days",
+  "stop_email_alerts",
   "tunnel_auth_section",
   "auth_type",
   "column_break_auth_1",
@@ -23,8 +24,6 @@
   "tunnel_auth_header_name",
   "tunnel_auth_header_value",
   "column_break_auth_2",
-  "tunnel_auth_header_name_2",
-  "tunnel_auth_header_value_2",
   "tab_companies",
   "fetch_tally_companies",
   "tally_companies",
@@ -39,6 +38,9 @@
   "tally_purchase_parent",
   "tally_sales_parent",
   "gst_applicable_from",
+  "existing_masters_section",
+  "create_missing_masters",
+  "create_masters_from",
   "discovery_section",
   "discover_ledgers",
   "auto_match_ledgers",
@@ -47,10 +49,7 @@
   "last_discovery_status",
   "legacy_section",
   "tally_company",
-  "erpnext_company",
-  "connection_mode",
-  "host",
-  "port"
+  "erpnext_company"
  ],
  "fields": [
   {
@@ -116,6 +115,13 @@
    "label": "XML Retention Days (Synced)"
   },
   {
+   "default": "0",
+   "description": "No email to Accounts Managers and System Managers about sync failures, a Tally gateway outage, or payments changed in Tally. Failures still show in Tally Sync Log.",
+   "fieldname": "stop_email_alerts",
+   "fieldtype": "Check",
+   "label": "Stop Email Alerts"
+  },
+  {
    "fieldname": "tunnel_auth_section",
    "fieldtype": "Section Break",
    "label": "Tunnel Edge Auth"
@@ -161,19 +167,6 @@
    "depends_on": "eval:doc.auth_type==\"Custom Header\"",
    "fieldname": "column_break_auth_2",
    "fieldtype": "Column Break"
-  },
-  {
-   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
-   "description": "Optional second header (e.g. CF-Access-Client-Secret or ngrok-skip-browser-warning)",
-   "fieldname": "tunnel_auth_header_name_2",
-   "fieldtype": "Data",
-   "label": "Auth Header Name 2"
-  },
-  {
-   "depends_on": "eval:doc.auth_type==\"Custom Header\"",
-   "fieldname": "tunnel_auth_header_value_2",
-   "fieldtype": "Password",
-   "label": "Auth Header Value 2"
   },
   {
    "fieldname": "tab_companies",
@@ -255,7 +248,7 @@
   },
   {
    "default": "Sales Accounts",
-   "description": "Not read yet. For Sales Invoice sync, which is not built.",
+   "description": "A stock line of a Sales Invoice must post to a ledger under this Tally group. Change it only if the group is renamed in Tally.",
    "fieldname": "tally_sales_parent",
    "fieldtype": "Data",
    "label": "Sales Ledger Parent"
@@ -266,6 +259,29 @@
    "fieldname": "gst_applicable_from",
    "fieldtype": "Date",
    "label": "GST Applicable From"
+  },
+  {
+   "collapsible": 0,
+   "description": "A Supplier, Customer, Item, UOM or Item Group goes to Tally when an invoice needs it, or with Sync to Tally on its form. Saving it later updates Tally only once the connector handles it. Before creating one the connector looks it up in Tally by name and GSTIN: found, it is linked and Tally's master is never changed; not found, this setting decides.",
+   "fieldname": "existing_masters_section",
+   "fieldtype": "Section Break",
+   "label": "Masters Already in Tally"
+  },
+  {
+   "default": "Always",
+   "description": "Always: create it. Only masters created on or after a date: use this when ERPNext's masters came from Tally; a master that was in ERPNext before the go-live date is only linked, so a name that differs in Tally stops with a message instead of making a duplicate. Never: masters are made in Tally by hand only.",
+   "fieldname": "create_missing_masters",
+   "fieldtype": "Select",
+   "label": "Create a Master Tally Does Not Have",
+   "options": "Always\nOnly masters created on or after a date\nNever"
+  },
+  {
+   "depends_on": "eval:doc.create_missing_masters=='Only masters created on or after a date'",
+   "description": "Masters created in ERPNext on or after this date may be created in Tally; older ones are only linked.",
+   "fieldname": "create_masters_from",
+   "fieldtype": "Date",
+   "label": "Go-Live Date",
+   "mandatory_depends_on": "eval:doc.create_missing_masters=='Only masters created on or after a date'"
   },
   {
    "fieldname": "discovery_section",
@@ -318,33 +334,12 @@
    "hidden": 1,
    "label": "ERPNext Company (legacy)",
    "options": "Company"
-  },
-  {
-   "default": "Direct Push",
-   "description": "Product path is Direct Push (LAN or tunnel). Agent Pull APIs remain parked.",
-   "fieldname": "connection_mode",
-   "fieldtype": "Select",
-   "hidden": 1,
-   "label": "Connection Mode",
-   "options": "Direct Push\nAgent Pull"
-  },
-  {
-   "fieldname": "host",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Host (legacy)"
-  },
-  {
-   "fieldname": "port",
-   "fieldtype": "Int",
-   "hidden": 1,
-   "label": "Port (legacy)"
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-01 20:30:00.000000",
+ "modified": "2026-12-08 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

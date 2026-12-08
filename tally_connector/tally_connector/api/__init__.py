@@ -1,7 +1,7 @@
 # Copyright (c) 2026, GirmanTech and contributors
 # For license information, please see license.txt
 
-"""Desk APIs. Agent poll/report live in tally_connector.tally_connector.api.agent (parked)."""
+"""Desk APIs."""
 
 import frappe
 from frappe import _
@@ -15,6 +15,7 @@ from tally_connector.tally_connector.sync.stock_masters import (
 )
 from tally_connector.tally_connector.sync.outbox import get_settings, tally_ref
 from tally_connector.tally_connector.sync.payment_entry import sync_payment_entry as _sync_payment_entry
+from tally_connector.tally_connector.sync.sales_invoice import sync_sales_invoice as _sync_sales_invoice
 from tally_connector.tally_connector.sync.purchase_invoice import (
 	sync_purchase_invoice as _sync_purchase_invoice,
 )
@@ -93,6 +94,13 @@ def sync_purchase_invoice(name: str):
 
 
 @frappe.whitelist()
+def sync_sales_invoice(name: str):
+	si = frappe.get_doc("Sales Invoice", name)
+	si.check_permission("write")
+	return _sync_sales_invoice(name, trigger="manual")
+
+
+@frappe.whitelist()
 def sync_party(doctype: str, name: str):
 	"""Queue Customer or Supplier ledger create to Tally."""
 	if doctype not in PARTY_DOCTYPES:
@@ -147,6 +155,9 @@ def retry_sync_log(name: str):
 	if log.reference_doctype == "Purchase Invoice":
 		return _sync_purchase_invoice(log.reference_name, trigger="manual")
 
+	if log.reference_doctype == "Sales Invoice":
+		return _sync_sales_invoice(log.reference_name, trigger="manual")
+
 	if log.reference_doctype in PARTY_DOCTYPES:
 		return _sync_party_ledger(log.reference_doctype, log.reference_name, trigger="manual")
 
@@ -161,7 +172,7 @@ def retry_sync_log(name: str):
 
 	frappe.throw(
 		_(
-			"Retry is only implemented for Payment Entry, Purchase Invoice, Customer, Supplier, UOM, Item Group, and Item (got {0})."
+			"Retry is only implemented for Payment Entry, Purchase Invoice, Sales Invoice, Customer, Supplier, UOM, Item Group, and Item (got {0})."
 		).format(log.reference_doctype)
 	)
 
@@ -185,11 +196,30 @@ def fetch_tally_companies(existing_rows=None, tally_base_url=None):
 
 @frappe.whitelist()
 def pull_tally_payments(from_date=None):
-	"""Import Tally Payment vouchers now (same as the scheduled poll). from_date overrides the window start."""
+	"""
+	Import Tally Payment and Receipt vouchers now (same as the scheduled poll), for each side whose
+	Sync Rule is on. from_date overrides the window start.
+	"""
 	_require_settings_write()
-	from tally_connector.tally_connector.sync.payment_inbound import pull_payments
+	from tally_connector.tally_connector.sync.outbox import DIRECTION_TALLY_TO_ERP, get_settings, is_rule_enabled
+	from tally_connector.tally_connector.sync.payment_inbound import PAY, SIDES, pull_payments
 
-	return routing.for_each(lambda: pull_payments(trigger="manual", from_date=from_date or None))
+	settings = get_settings()
+	sides = [side for side, config in SIDES.items() if is_rule_enabled(config.rule, DIRECTION_TALLY_TO_ERP, settings)]
+	if not sides:
+		# The Payment pull says which rule to add, as it always did.
+		sides = [PAY]
+
+	def pull():
+		results = [pull_payments(trigger="manual", from_date=from_date or None, side=side) for side in sides]
+		if len(results) == 1:
+			return results[0]
+		merged = {"ok": all(r.get("ok") for r in results), "message": " | ".join(r.get("message") or "" for r in results)}
+		for key in ("created", "failed", "skipped", "out_of_window", "deleted"):
+			merged[key] = sum(r.get(key) or 0 for r in results)
+		return merged
+
+	return routing.for_each(pull)
 
 
 @frappe.whitelist()

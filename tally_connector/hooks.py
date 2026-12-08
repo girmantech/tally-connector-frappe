@@ -60,6 +60,7 @@ doctype_js = {
 	"Item Group": ["public/js/tally_form.js", "public/js/item_group.js"],
 	"Item": ["public/js/tally_form.js", "public/js/item.js"],
 	"Purchase Invoice": ["public/js/tally_form.js", "public/js/purchase_invoice.js"],
+	"Sales Invoice": ["public/js/tally_form.js", "public/js/tally_sales_invoice.js"],
 }
 doctype_list_js = {
 	"Tally Ledger Map": "public/js/tally_ledger_map_list.js",
@@ -164,6 +165,11 @@ doc_events = {
 		"after_insert": "tally_connector.tally_connector.sync.purchase_invoice.on_insert",
 		"on_submit": "tally_connector.tally_connector.sync.purchase_invoice.on_submit",
 		"on_cancel": "tally_connector.tally_connector.sync.purchase_invoice.on_cancel",
+	},
+	"Sales Invoice": {
+		"after_insert": "tally_connector.tally_connector.sync.sales_invoice.on_insert",
+		"on_submit": "tally_connector.tally_connector.sync.sales_invoice.on_submit",
+		"on_cancel": "tally_connector.tally_connector.sync.sales_invoice.on_cancel",
 	},
 	"Payment Entry": {
 		"after_insert": "tally_connector.tally_connector.sync.payment_entry.on_insert",

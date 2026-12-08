@@ -12,6 +12,7 @@ from tally_connector.tally_connector.voucher_model import (
 	ACCOUNTING_VIEW,
 	BatchAllocation,
 	BillAllocation,
+	GstHeader,
 	InventoryLine,
 	LedgerLine,
 	TallyVoucher,
@@ -29,9 +30,14 @@ def format_amount(amount: float) -> str:
 	return f"{float(amount):.2f}"
 
 
-def make_remote_id(company: str, reference_name: str) -> str:
+def make_remote_id(company: str, reference_name: str, site_key: str = "") -> str:
 	"""
 	Stable Tally REMOTEID: one per ERPNext document.
+
+	``site_key`` names the ERPNext site. Without it, two sites posting the same document
+	name to one Tally company produce the same REMOTEID, and Tally silently overwrites the first
+	site's voucher with the second's (seen three times in testing). Vouchers posted before the key
+	keep the REMOTEID they were posted with (outbox.voucher_remote_id).
 
 	Verified live: on import Tally matches a voucher
 	by this value. A repeat ACTION="Create" with the same REMOTEID ALTERS the existing voucher
@@ -39,7 +45,8 @@ def make_remote_id(company: str, reference_name: str) -> str:
 	too. But Tally does not keep it for export: the exported REMOTEID attribute is the voucher's
 	own GUID. So it can be used to post and cancel, never to look a voucher up.
 	"""
-	raw = f"ERPNEXT-{company or ''}-{reference_name or ''}"
+	site = f"{site_key}-" if site_key else ""
+	raw = f"ERPNEXT-{company or ''}-{site}{reference_name or ''}"
 	cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("-")
 	return (cleaned or "ERPNEXT")[:100]
 
@@ -285,9 +292,16 @@ def purchase_voucher(
 	voucher_type: str = "Purchase",
 	bill_type: str = "New Ref",
 	outward: bool = False,
+	voucher_number: str = "",
+	gst: dict | None = None,
+	currency: str = "",
+	party_foreign_amount: float = 0.0,
 ) -> TallyVoucher:
 	"""
 	The Purchase voucher described by a Purchase Invoice payload, as a TallyVoucher.
+
+	A foreign currency invoice names Tally's currency; lines and the party may carry
+	``foreign_amount`` with the same sign convention as their rupee amount.
 
 	Amount conventions of the payload (party_amount positive = credited to the supplier; stock and
 	ledger lines positive = debit) are turned into the model's single convention here: debit
@@ -303,6 +317,8 @@ def purchase_voucher(
 		narration=narration,
 		party_ledger=party_ledger,
 		remote_id=remote_id,
+		voucher_number=voucher_number,
+		gst=GstHeader(**gst) if gst else None,
 		reference=supplier_invoice_no,
 		reference_date=supplier_invoice_date,
 		inventory_lines=tuple(
@@ -315,18 +331,111 @@ def purchase_voucher(
 				ledger=line["ledger"],
 				godown=line.get("godown") or godown,
 				batches=tuple(
-					BatchAllocation(b["batch"], b["qty"], b["amount"], b.get("mfg_date") or "", b.get("expiry_date") or "")
+					BatchAllocation(
+						b["batch"], b["qty"], b["amount"], b.get("mfg_date") or "", b.get("expiry_date") or "",
+						foreign_amount=b.get("foreign_amount") or 0.0,
+					)
 					for b in line.get("batches") or ()
 				),
+				foreign_amount=line.get("foreign_amount") or 0.0,
 			)
 			for line in (inventory_lines or [])
 		),
 		outward=outward,
+		currency=currency,
 		ledger_lines=(
 			LedgerLine(
-				party_ledger, -party_amount, is_party=True, bills=(BillAllocation(bill_ref, -party_amount, bill_type),)
+				party_ledger,
+				-party_amount,
+				is_party=True,
+				bills=(BillAllocation(bill_ref, -party_amount, bill_type, foreign_amount=-party_foreign_amount),),
+				foreign_amount=-party_foreign_amount,
 			),
-			*(LedgerLine(line["ledger"], line["amount"]) for line in (ledger_lines or [])),
+			*(
+				LedgerLine(line["ledger"], line["amount"], foreign_amount=line.get("foreign_amount") or 0.0)
+				for line in (ledger_lines or [])
+			),
+		),
+	)
+
+
+def sales_voucher(
+	*,
+	date: str,
+	party_ledger: str,
+	party_amount: float,
+	bill_ref: str,
+	narration: str,
+	remote_id: str = "",
+	voucher_number: str = "",
+	inventory_lines: list[dict] | None = None,
+	ledger_lines: list[dict] | None = None,
+	godown: str = DEFAULT_GODOWN,
+	voucher_type: str = "Sales",
+	bill_type: str = "New Ref",
+	is_return: bool = False,
+	reference: str = "",
+	reference_date: str = "",
+	gst: dict | None = None,
+	currency: str = "",
+	party_foreign_amount: float = 0.0,
+) -> TallyVoucher:
+	"""
+	The Sales voucher (or Credit Note) a Sales Invoice payload describes.
+
+	A foreign currency invoice names Tally's currency in ``currency``; each line and the
+	party may carry ``foreign_amount`` with the same sign as its rupee amount.
+
+	The payload keeps ERPNext's signs: a sale is positive (party debited, income and tax credited),
+	a return negative. The model wants debit positive, so the party keeps its sign and every other
+	leg is negated. A Sales voucher sends stock out (``outward``), as a Debit Note does; a Credit
+	Note brings it back, as a Purchase does (verified on TallyPrime).
+	"""
+	godown = godown or DEFAULT_GODOWN
+	return TallyVoucher(
+		voucher_type=voucher_type,
+		date=date,
+		narration=narration,
+		party_ledger=party_ledger,
+		remote_id=remote_id,
+		voucher_number=voucher_number,
+		gst=GstHeader(**gst) if gst else None,
+		reference=reference,
+		reference_date=reference_date,
+		inventory_lines=tuple(
+			InventoryLine(
+				item_name=line["item_name"],
+				qty=line["qty"],
+				unit=line["unit"],
+				rate=line["rate"],
+				amount=-line["amount"],
+				ledger=line["ledger"],
+				godown=line.get("godown") or godown,
+				batches=tuple(
+					BatchAllocation(
+						b["batch"], b["qty"], -b["amount"], b.get("mfg_date") or "", b.get("expiry_date") or "",
+						foreign_amount=-(b.get("foreign_amount") or 0.0),
+					)
+					for b in line.get("batches") or ()
+				),
+				foreign_amount=-(line.get("foreign_amount") or 0.0),
+			)
+			for line in (inventory_lines or [])
+		),
+		outward=not is_return,
+		currency=currency,
+		ledger_lines=(
+			LedgerLine(
+				party_ledger,
+				party_amount,
+				is_party=True,
+				bills=(BillAllocation(bill_ref, party_amount, bill_type, foreign_amount=party_foreign_amount),),
+				foreign_amount=party_foreign_amount,
+			),
+			*(
+				LedgerLine(line["ledger"], -line["amount"], foreign_amount=-(line.get("foreign_amount") or 0.0))
+				for line in (ledger_lines or [])
+			),
 		),
 	)
 
@@ -343,6 +452,11 @@ LEDGER_FETCH_FIELDS = (
 	"LANGUAGEALIAS",
 	"TAXTYPE",
 	"GSTDUTYHEAD",
+	# A GST duty ledger's rate, and a party's GST registration. Verified on a client's Tally.
+	"RATEOFTAXCALCULATION",
+	"LEDSTATENAME",
+	"GSTREGISTRATIONTYPE",
+	"COUNTRYOFRESIDENCE",
 )
 
 GROUP_FETCH_FIELDS = (
@@ -397,9 +511,55 @@ def build_collection_xml(
 </ENVELOPE>"""
 
 
-def build_payment_vouchers_export_xml(company: str, from_date: str, to_date: str) -> str:
+# Tally's own test for a voucher type's class, so client-defined types ("Bank Payment", "Bank
+# Receipt") come too. $$IsReceipt verified on a large client company.
+VOUCHER_CLASS_TESTS = {"Payment": "$$IsPayment", "Receipt": "$$IsReceipt"}
+
+
+def build_company_counters_xml() -> str:
 	"""
-	Export Payment-class vouchers (incl. custom types under Payment) dated from_date..to_date.
+	Every loaded company with its voucher alteration counter AltVchId. No SVCURRENTCOMPANY: it names
+	no company, so it cannot hang Tally on a company that is not loaded. Read live 2026-12-07: answers at once;
+	the counter rises by 1 on a voucher's create, alter and cancel and by 2 on a delete.
+	"""
+	return """<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Collection</TYPE>
+		<ID>ERPNextCompanyCounters</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+			</STATICVARIABLES>
+			<TDL>
+				<TDLMESSAGE>
+					<COLLECTION NAME="ERPNextCompanyCounters" ISINITIALIZE="Yes">
+						<TYPE>Company</TYPE>
+						<FETCH>Name</FETCH>
+						<FETCH>AltVchId</FETCH>
+					</COLLECTION>
+				</TDLMESSAGE>
+			</TDL>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_payment_vouchers_export_xml(
+	company: str,
+	from_date: str,
+	to_date: str,
+	voucher_class: str = "Payment",
+	*,
+	after_alter_id: int | None = None,
+	master_ids: list[str] | None = None,
+	ids_only: bool = False,
+) -> str:
+	"""
+	Export Payment-class (or Receipt-class) vouchers, custom types included, dated from_date..to_date.
 
 	Shape follows tally_erpnext's proven Custom Voucher Collection; filters use $$IsPayment so
 	client-defined voucher types like "Bank Payment" are included.
@@ -412,12 +572,31 @@ def build_payment_vouchers_export_xml(company: str, from_date: str, to_date: str
 	company_xml = xml_text(company)
 	from_xml = xml_text(tally_date(from_date))
 	to_xml = xml_text(tally_date(to_date))
+	test = VOUCHER_CLASS_TESTS[voucher_class]
+	# Only vouchers altered after the counter, or only these MASTERIDs; and only their ids.
+	# Tally reads every voucher of the date range whatever the filter (a client, all years 11-13 s, one
+	# year 2.8 s, even when nothing matches), so callers keep the range short.
+	extra_filters, extra_formulae = "", ""
+	if after_alter_id is not None:
+		extra_filters += ", ERPNextAfterAlter"
+		extra_formulae += f'\n\t\t\t\t\t<SYSTEM TYPE="Formulae" NAME="ERPNextAfterAlter">$AlterId &gt; {int(after_alter_id)}</SYSTEM>'
+	if master_ids:
+		ids = " OR ".join(f"$MasterId = {int(str(m).strip())}" for m in master_ids)
+		extra_filters += ", ERPNextOnlyThese"
+		extra_formulae += f'\n\t\t\t\t\t<SYSTEM TYPE="Formulae" NAME="ERPNextOnlyThese">{ids}</SYSTEM>'
+	fetch = ("GUID", "MASTERID", "ALTERID", "VOUCHERTYPENAME", "VOUCHERNUMBER", "DATE", "ISCANCELLED", "ISOPTIONAL")
+	if not ids_only:
+		fetch = ("GUID", "MASTERID", "ALTERID", "VOUCHERTYPENAME", "VOUCHERNUMBER", "DATE", "PARTYLEDGERNAME",
+			"NARRATION", "ISCANCELLED", "ISOPTIONAL", "AllLedgerEntries")
+	fetch_xml = "\n".join(f"\t\t\t\t\t\t<FETCH>{f}</FETCH>" for f in fetch)
+	# The Payment request keeps the exact shape it was verified with.
+	collection = "ERPNext Payment Vouchers" if voucher_class == "Payment" else f"ERPNext {voucher_class} Vouchers"
 	return f"""<ENVELOPE>
 	<HEADER>
 		<VERSION>1</VERSION>
 		<TALLYREQUEST>Export</TALLYREQUEST>
 		<TYPE>Collection</TYPE>
-		<ID>ERPNext Payment Vouchers</ID>
+		<ID>{collection}</ID>
 	</HEADER>
 	<BODY>
 		<DESC>
@@ -429,23 +608,13 @@ def build_payment_vouchers_export_xml(company: str, from_date: str, to_date: str
 			</STATICVARIABLES>
 			<TDL>
 				<TDLMESSAGE>
-					<COLLECTION ISMODIFY="No" ISFIXED="No" ISINITIALIZE="Yes" ISOPTION="No" ISINTERNAL="No" NAME="ERPNext Payment Vouchers">
+					<COLLECTION ISMODIFY="No" ISFIXED="No" ISINITIALIZE="Yes" ISOPTION="No" ISINTERNAL="No" NAME="{collection}">
 						<TYPE>Voucher</TYPE>
-						<FILTERS>ERPNextIsPayment, ERPNextInDateRange</FILTERS>
-						<FETCH>GUID</FETCH>
-						<FETCH>MASTERID</FETCH>
-						<FETCH>ALTERID</FETCH>
-						<FETCH>VOUCHERTYPENAME</FETCH>
-						<FETCH>VOUCHERNUMBER</FETCH>
-						<FETCH>DATE</FETCH>
-						<FETCH>PARTYLEDGERNAME</FETCH>
-						<FETCH>NARRATION</FETCH>
-						<FETCH>ISCANCELLED</FETCH>
-						<FETCH>ISOPTIONAL</FETCH>
-						<FETCH>AllLedgerEntries</FETCH>
+						<FILTERS>ERPNextIsPayment, ERPNextInDateRange{extra_filters}</FILTERS>
+{fetch_xml}
 					</COLLECTION>
-					<SYSTEM TYPE="Formulae" NAME="ERPNextIsPayment">$$IsPayment:$VoucherTypeName</SYSTEM>
-					<SYSTEM TYPE="Formulae" NAME="ERPNextInDateRange">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>
+					<SYSTEM TYPE="Formulae" NAME="ERPNextIsPayment">{test}:$VoucherTypeName</SYSTEM>
+					<SYSTEM TYPE="Formulae" NAME="ERPNextInDateRange">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>{extra_formulae}
 				</TDLMESSAGE>
 			</TDL>
 		</DESC>
@@ -453,9 +622,43 @@ def build_payment_vouchers_export_xml(company: str, from_date: str, to_date: str
 </ENVELOPE>"""
 
 
-def build_voucher_by_masterid_export_xml(company: str, master_id: str) -> str:
+# Voucher exports search only the dates they are given. Without SVFROMDATE/SVTODATE Tally searches
+# its current period alone, and a voucher dated outside it comes back as an empty collection, as if it
+# did not exist. This span covers any books.
+WIDEST_FROM = "19900401"
+WIDEST_TO = "20990331"
+
+
+def _period_xml(from_date: str, to_date: str) -> str:
+	return (
+		f'<SVFROMDATE TYPE="Date">{from_date}</SVFROMDATE>\n'
+		f'\t\t\t\t<SVTODATE TYPE="Date">{to_date}</SVTODATE>'
+	)
+
+
+def _tally_date_or_empty(value) -> str:
+	try:
+		return tally_date(str(value or "")) if value else ""
+	except ValueError:
+		return ""
+
+
+def financial_year_of(value) -> tuple[str, str]:
+	"""The Indian financial year (April to March) holding ``value``; the widest span when it is no date."""
+	digits = _tally_date_or_empty(value)
+	if not digits:
+		return WIDEST_FROM, WIDEST_TO
+	year = int(digits[:4]) if int(digits[4:6]) >= 4 else int(digits[:4]) - 1
+	return f"{year}0401", f"{year + 1}0331"
+
+
+def build_voucher_by_masterid_export_xml(
+	company: str, master_id: str, from_date: str = "", to_date: str = ""
+) -> str:
 	"""
-	Export the one voucher whose MASTERID is ``master_id`` (read-back after a push, A4.2).
+	Export the one voucher whose MASTERID is ``master_id`` (read-back after a push, A4.2), searching
+	``from_date``..``to_date`` (YYYY-MM-DD or YYYYMMDD); the widest span when they are not given.
+	A one-day span is the quick one (0.1 s on a large client company against 9 s for the widest).
 
 	The shape is the one that was run live on TallyPrime 7.1 / POC Test Company on 2026-11-01
 	for Purchase voucher 68 : a plain collection
@@ -467,6 +670,7 @@ def build_voucher_by_masterid_export_xml(company: str, master_id: str) -> str:
 	"""
 	company_xml = xml_text(company)
 	master_xml = xml_text(str(master_id).strip())
+	period = _period_xml(_tally_date_or_empty(from_date) or WIDEST_FROM, _tally_date_or_empty(to_date) or WIDEST_TO)
 	return f"""<ENVELOPE>
 	<HEADER>
 		<VERSION>1</VERSION>
@@ -479,6 +683,7 @@ def build_voucher_by_masterid_export_xml(company: str, master_id: str) -> str:
 			<STATICVARIABLES>
 				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
 				<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+				{period}
 			</STATICVARIABLES>
 			<TDL>
 				<TDLMESSAGE>
@@ -499,6 +704,125 @@ def build_voucher_by_masterid_export_xml(company: str, master_id: str) -> str:
 						<FETCH>AllInventoryEntries</FETCH>
 					</COLLECTION>
 					<SYSTEM TYPE="Formulae" NAME="ERPNextRBF">$MasterId = {master_xml}</SYSTEM>
+				</TDLMESSAGE>
+			</TDL>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_vouchers_carrying_remote_id_xml(company: str, remote_id: str, voucher_date: str = "") -> str:
+	"""
+	Every voucher whose narration carries "[remote_id]" (cancelled ones too), searched in the financial
+	year of ``voucher_date`` (the widest span without one). A voucher holding the id in another year is
+	not seen: searching every year costs seconds per first post on a large company.
+
+	Tally does not export a voucher's REMOTEID (the attribute comes back as its GUID), but every
+	voucher the connector posts ends its narration with "[REMOTEID]". Verified live on TallyPrime 7.1
+	/ POC Test Company on 2026-11-26: $Narration CONTAINS "[id]" finds the voucher, ignores case, and
+	"[...-262]" does not match a narration ending "[...-2627]". No match returns an empty collection.
+	"""
+	company_xml = xml_text(company)
+	needle = xml_text(f"[{remote_id}]".replace('"', ""))
+	period = _period_xml(*financial_year_of(voucher_date))
+	return f"""<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Collection</TYPE>
+		<ID>ERPNextRemoteIdLookup</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+				<SVCURRENTCOMPANY>{company_xml}</SVCURRENTCOMPANY>
+				{period}
+			</STATICVARIABLES>
+			<TDL>
+				<TDLMESSAGE>
+					<COLLECTION NAME="ERPNextRemoteIdLookup" ISINITIALIZE="Yes">
+						<TYPE>Voucher</TYPE>
+						<FILTERS>ERPNextRIDF</FILTERS>
+						<FETCH>MasterId</FETCH>
+						<FETCH>VoucherTypeName</FETCH>
+						<FETCH>VoucherNumber</FETCH>
+						<FETCH>IsCancelled</FETCH>
+					</COLLECTION>
+					<SYSTEM TYPE="Formulae" NAME="ERPNextRIDF">$Narration CONTAINS "{needle}"</SYSTEM>
+				</TDLMESSAGE>
+			</TDL>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+# What each master lookup asks Tally for. Object export by name: verified live on
+# TallyPrime 7.1 that the match ignores case and extra spaces, like Tally's own name check.
+MASTER_LOOKUP_FETCH = {
+	"Ledger": ("Name", "Parent", "GUID", "MasterId", "PartyGSTIN"),
+	"Group": ("Name", "Parent"),
+	"StockItem": ("Name", "Parent", "BaseUnits", "GUID", "MasterId", "IsBatchWiseOn"),
+	"Unit": ("Name", "GUID", "MasterId"),
+	"StockGroup": ("Name", "Parent", "GUID", "MasterId"),
+}
+
+
+def build_master_lookup_xml(company: str, tally_type: str, name: str) -> str:
+	"""
+	One master by name. Found: the object. Not found: a bare <ERRORMSG>Could not find ...</ERRORMSG>.
+
+	An unknown company gives an empty object or the same "Could not find", so an absent answer
+	means nothing until the company is known to be loaded (sync/master_links.py).
+	"""
+	fetch = MASTER_LOOKUP_FETCH[tally_type]
+	fetch_xml = "".join(f"<FETCH>{xml_text(field)}</FETCH>" for field in fetch)
+	return f"""<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Object</TYPE>
+		<SUBTYPE>{xml_text(tally_type)}</SUBTYPE>
+		<ID TYPE="Name">{xml_text(name)}</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVCURRENTCOMPANY>{xml_text(company)}</SVCURRENTCOMPANY>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+			</STATICVARIABLES>
+			<FETCHLIST>{fetch_xml}</FETCHLIST>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_ledgers_by_gstin_xml(company: str, gstin: str) -> str:
+	"""Ledgers carrying this GSTIN, whatever their name. Tally compares the text without case."""
+	clean = re.sub(r"[^A-Za-z0-9]", "", gstin or "").upper()
+	return f"""<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Collection</TYPE>
+		<ID>ERPNextGSTINLookup</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+				<SVCURRENTCOMPANY>{xml_text(company)}</SVCURRENTCOMPANY>
+			</STATICVARIABLES>
+			<TDL>
+				<TDLMESSAGE>
+					<COLLECTION NAME="ERPNextGSTINLookup" ISINITIALIZE="Yes">
+						<TYPE>Ledger</TYPE>
+						<FETCH>Name</FETCH>
+						<FETCH>Parent</FETCH>
+						<FETCH>PartyGSTIN</FETCH>
+						<FILTERS>ERPNextGSTINFilter</FILTERS>
+					</COLLECTION>
+					<SYSTEM TYPE="Formulae" NAME="ERPNextGSTINFilter">$PartyGSTIN = "{clean}"</SYSTEM>
 				</TDLMESSAGE>
 			</TDL>
 		</DESC>
@@ -531,6 +855,83 @@ def build_godowns_collection_xml(company: str) -> str:
 		collection_id="List of Godowns",
 		tally_type="Godown",
 		fetch_fields=GROUP_FETCH_FIELDS,
+	)
+
+
+def build_currencies_collection_xml(company: str) -> str:
+	"""A company's currencies. Read live over UTF-16 on POC and a large client company."""
+	return build_collection_xml(
+		company=company,
+		collection_id="List of Currencies",
+		tally_type="Currency",
+		fetch_fields=("NAME", "EXPANDEDSYMBOL", "MAILINGNAME"),
+	)
+
+
+def build_voucher_types_collection_xml(company: str) -> str:
+	"""
+	A company's voucher types with how each numbers its vouchers. Read live on POC and a client's data
+	copy, 2026-11-30: NUMBERINGMETHOD is "Default" (automatic), "Automatic" or "Manual"; PREVENTDUPLICATES
+	Yes/No. The collection name has no spaces, as was run live.
+	"""
+	return build_collection_xml(
+		company=company,
+		collection_id="ERPNextVoucherTypes",
+		tally_type="VoucherType",
+		fetch_fields=("NAME", "PARENT", "NUMBERINGMETHOD", "PREVENTDUPLICATES"),
+	)
+
+
+def _as_on_export_xml(company: str, collection: str, tally_type: str, fetch: tuple[str, ...], as_on, extra: str = "") -> str:
+	"""A collection read as on a date: SVTODATE is the date, SVFROMDATE the start of its financial year."""
+	period_from, _period_to = financial_year_of(as_on)
+	to_date = _tally_date_or_empty(as_on) or WIDEST_TO
+	fetch_xml = "".join(f"\n\t\t\t\t\t\t<FETCH>{field}</FETCH>" for field in fetch)
+	return f"""<ENVELOPE>
+	<HEADER>
+		<VERSION>1</VERSION>
+		<TALLYREQUEST>Export</TALLYREQUEST>
+		<TYPE>Collection</TYPE>
+		<ID>{collection}</ID>
+	</HEADER>
+	<BODY>
+		<DESC>
+			<STATICVARIABLES>
+				<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+				<SVCURRENTCOMPANY>{xml_text(company)}</SVCURRENTCOMPANY>
+				{_period_xml(period_from, to_date)}
+			</STATICVARIABLES>
+			<TDL>
+				<TDLMESSAGE>
+					<COLLECTION NAME="{collection}" ISINITIALIZE="Yes">
+						<TYPE>{tally_type}</TYPE>{extra}{fetch_xml}
+					</COLLECTION>
+				</TDLMESSAGE>
+			</TDL>
+		</DESC>
+	</BODY>
+</ENVELOPE>"""
+
+
+def build_party_balances_xml(company: str, group: str, as_on) -> str:
+	"""
+	Every ledger under ``group`` (any depth) with its closing balance as on ``as_on``. Read live on
+	a large client company, 2026-11-30: the closing is cumulative to SVTODATE whatever SVFROMDATE is, so it is the
+	balance on that date; 1,742 creditors in 1 s.
+	"""
+	return _as_on_export_xml(
+		company, "ERPNextPartyBalances", "Ledger", ("Name", "Parent", "ClosingBalance"), as_on,
+		extra=f"\n\t\t\t\t\t\t<CHILDOF>{xml_text(group)}</CHILDOF>\n\t\t\t\t\t\t<BELONGSTO>Yes</BELONGSTO>",
+	)
+
+
+def build_open_bills_xml(company: str, as_on) -> str:
+	"""
+	Bill-wise references open on ``as_on``: Tally lists only bills with a balance on SVTODATE (live,
+	a client: 1,920 on 31-Mar-2026, 1,456 on 30-Sep-2025, 0.9 s).
+	"""
+	return _as_on_export_xml(
+		company, "ERPNextOpenBills", "Bills", ("Name", "Parent", "BillDate", "ClosingBalance", "IsAdvance"), as_on
 	)
 
 

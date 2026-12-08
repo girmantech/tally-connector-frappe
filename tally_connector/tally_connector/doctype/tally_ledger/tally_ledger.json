@@ -15,6 +15,10 @@
   "gstin",
   "tax_type",
   "gst_duty_head",
+  "tax_rate",
+  "party_state",
+  "gst_registration_type",
+  "country_of_residence",
   "opening_balance",
   "is_present",
   "last_seen_on",
@@ -88,6 +92,31 @@
    "read_only": 1
   },
   {
+   "fieldname": "tax_rate",
+   "fieldtype": "Float",
+   "label": "GST Rate %",
+   "read_only": 1,
+   "description": "Tally's Percentage of Calculation on a GST duty ledger (RATEOFTAXCALCULATION). 0 on a ledger used for every rate."
+  },
+  {
+   "fieldname": "party_state",
+   "fieldtype": "Data",
+   "label": "State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gst_registration_type",
+   "fieldtype": "Data",
+   "label": "GST Registration Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "country_of_residence",
+   "fieldtype": "Data",
+   "label": "Country",
+   "read_only": 1
+  },
+  {
    "fieldname": "opening_balance",
    "fieldtype": "Float",
    "label": "Opening Balance",
@@ -122,7 +151,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-02 10:00:00.000000",
+ "modified": "2026-11-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Ledger",

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
@@ -31,7 +33,7 @@ DIRECTION_TALLY_TO_ERP = "Tally to ERPNext"
 # Documents that become a Tally voucher. For these the id Tally returns on import (LASTVCHID) is
 # the MASTERID and goes in Tally Sync Log.tally_masterid; for masters the id is a GUID found by
 # export and goes in tally_guid (A4).
-VOUCHER_DOCTYPES = ("Purchase Invoice", "Payment Entry")
+VOUCHER_DOCTYPES = ("Purchase Invoice", "Payment Entry", "Sales Invoice")
 TALLY_IDENTITY_FIELDS = ("tally_sync_status", "tally_guid", "tally_last_error")
 
 
@@ -115,6 +117,79 @@ def queue_dependency(doctype: str, name: str, sync_fn) -> str:
 	if result.get("status") == "Pending":
 		return result.get("log_name") or ""
 	return ""
+
+
+def site_key() -> str:
+	"""
+	Six characters that tell this ERPNext site apart, from its name. Derived, not stored,
+	so a copy of a site restored under another name gets its own key and cannot overwrite the
+	original's vouchers.
+	"""
+	import hashlib
+
+	return hashlib.sha1((frappe.local.site or "").encode()).hexdigest()[:6]
+
+
+def voucher_remote_id(reference_doctype: str, reference_name: str, tally_company: str) -> str:
+	"""
+	The REMOTEID to post or cancel this document's voucher with.
+
+	A voucher Tally already holds keeps the REMOTEID it was posted with, from its Sync Log, so
+	cancels and re-posts reach the same voucher; one posted before REMOTEIDs were stored had the
+	form without a site key. Anything new gets this site's key.
+	"""
+	from tally_connector.tally_connector.xml_builder import make_remote_id
+
+	rows = frappe.get_all(
+		"Tally Sync Log",
+		filters={
+			"reference_doctype": reference_doctype,
+			"reference_name": reference_name,
+			"direction": DIRECTION_ERP_TO_TALLY,
+			**routing.log_filter(),
+		},
+		fields=["remote_id", "tally_masterid", "tally_guid"],
+		limit=1,
+	)
+	row = rows[0] if rows else None
+	if row and tally_ref(row):
+		return (row.remote_id or "").strip() or make_remote_id(tally_company, reference_name)
+	return make_remote_id(tally_company, reference_name, site_key())
+
+
+NARRATION_LIMIT = 250
+
+
+def narration_with_remote_id(text: str, remote_id: str, limit: int = NARRATION_LIMIT) -> str:
+	"""
+	The narration, ending in "[REMOTEID]". A long one is cut before the tag, never through it: the
+	check before a first post finds an existing voucher by that tag (_remote_id_carriers).
+	"""
+	tag = f"[{remote_id}]" if remote_id else ""
+	head = (text or "").replace(tag, "").strip() if tag else (text or "").strip()
+	if not tag:
+		return head[:limit]
+	return f"{head[: max(limit - len(tag) - 1, 0)].rstrip()} {tag}".strip()
+
+
+def _remote_id_carriers(client, company: str, remote_id: str, voucher_date: str = "") -> list[str] | None:
+	"""
+	MASTERIDs of the vouchers in Tally whose narration carries "[remote_id]"; [] when Tally answered
+	and none does; None when there is no usable answer (then nothing is concluded from it).
+	"""
+	from tally_connector.tally_connector.xml_builder import build_vouchers_carrying_remote_id_xml
+	from tally_connector.tally_connector.xml_reader import inspect_response
+
+	if not remote_id:
+		return None
+	try:
+		result = client.post_xml(build_vouchers_carrying_remote_id_xml(company, remote_id, voucher_date))
+	except Exception:
+		return None
+	raw = result.raw or ""
+	if not result.ok or not raw.strip() or inspect_response(raw)[0] or "<COLLECTION" not in raw.upper():
+		return None
+	return [found.strip() for found in re.findall(r"<MASTERID[^>]*>([^<]*)<", raw) if found.strip()]
 
 
 def already_synced(reference_doctype: str, reference_name: str) -> str:
@@ -332,13 +407,21 @@ def _set_last_result(log, text: str = ""):
 		log.last_result = (text or "")[:1000]
 
 
-def mark_synced(log_name: str, guid: str, response_xml: str = "", *, readback_result=None):
+def mark_synced(
+	log_name: str,
+	guid: str,
+	response_xml: str = "",
+	*,
+	readback_result=None,
+	operation: str = "",
+	result_text: str = "",
+):
 	guid = (guid or "").strip()
 	if not guid:
 		frappe.throw(_("Cannot mark Synced without a real Tally voucher id (LASTVCHID)."))
 	log = frappe.get_doc("Tally Sync Log", log_name)
 	log.status = "Synced"
-	add_event(log, "Synced", response_xml=response_xml)
+	add_event(log, "Synced", operation=operation, message=result_text, response_xml=response_xml)
 	if log.reference_doctype in VOUCHER_DOCTYPES:
 		log.tally_masterid = guid
 		shape = readback_result.shape if readback_result else None
@@ -352,7 +435,9 @@ def mark_synced(log_name: str, guid: str, response_xml: str = "", *, readback_re
 	log.response_xml = response_xml
 	log.synced_on = now_datetime()
 	log.next_retry_on = None
-	if _payload_operation(log) == "cancel":
+	if result_text:
+		_set_last_result(log, result_text)
+	elif _payload_operation(log) == "cancel":
 		_set_last_result(log, _("Cancelled in Tally (voucher remains in Day Book as cancelled)."))
 	else:
 		_set_last_result(log, _("Posted to Tally."))
@@ -701,21 +786,46 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 		frappe.db.commit()
 
 		client = TallyClient.from_settings(settings)
+		# Never send a request naming a company Tally has not loaded; Tally hangs on it.
+		from tally_connector.tally_connector.sync.company_check import company_counter, company_not_loaded
+
+		_counter, company_error = company_counter(client, company)
+		if company_error:
+			# No answer at all is an outage like any other (circuit, one alert); a company that is not loaded
+			# only holds this row. Neither spends an attempt: nothing is known about the document yet.
+			if not company_not_loaded(company_error):
+				on_endpoint_unreachable(company_error)
+			hold_for_endpoint(log_name, company_error)
+			return TallyResponse(ok=False, raw="", error=company_error, error_kind=ERROR_TRANSIENT)
 		operation = _payload_operation(log)
 		is_voucher = log.reference_doctype in VOUCHER_DOCTYPES
 		known_masterid = (log.tally_masterid or "").strip()
+		voucher_date = _voucher_date(log) if is_voucher else ""
+
+		# A master is looked up in Tally before it is created: found means linked, not created.
+		if not is_voucher and operation == "create":
+			settled = _resolve_master(client, settings, log)
+			if settled is not None:
+				return settled
 
 		# A Retry of a voucher Tally may already hold (A4.2): look before posting, so a voucher that
 		# exists but did not pass the check is never created a second time. A match is simply done;
 		# a mismatch is posted again with the same REMOTEID, which Tally alters in place (A4.1).
 		if is_voucher and operation != "cancel" and known_masterid:
-			earlier = readback.read_back(client, company, known_masterid, log.request_xml)
+			earlier = readback.read_back(client, company, known_masterid, log.request_xml, voucher_date=voucher_date)
 			if earlier.state == readback.MATCH:
 				on_endpoint_reachable()
 				mark_synced(log_name, known_masterid, response_xml=log.response_xml or "", readback_result=earlier)
 				return TallyResponse(ok=True, raw="", guid=known_masterid)
 			if earlier.state == readback.UNAVAILABLE:
 				return _hold_unverified(log_name, known_masterid, earlier)
+
+		# A first post of a voucher: look for a voucher already carrying this REMOTEID, while it can still
+		# be seen. After the post an altered voucher holds what we sent, so its old owner is gone.
+		remote_id = _remote_id_of(log)
+		carriers = None
+		if is_voucher and operation != "cancel" and not known_masterid and f"[{remote_id}]" in (log.request_xml or ""):
+			carriers = _remote_id_carriers(client, company, remote_id, voucher_date)
 
 		result = client.post_xml(log.request_xml)
 
@@ -726,6 +836,34 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 			guid = _guid_from_master_export(log, client, settings)
 
 		verified = None
+		note = ""
+		altered_new = result.ok and guid and is_voucher and operation != "cancel" and not known_masterid and result.altered and not result.created
+		if altered_new and carriers == []:
+			# Tally answered ALTERED although no voucher carried this REMOTEID before the post: a client's Tally
+			# does that for a new Debit Note (manual numbering; cause not found, POC answers CREATED).
+			# Nothing was overwritten, so it is checked and synced like any created voucher.
+			note = _(
+				"Tally answered Altered, but no voucher carried {0} before the post, so it was treated as new."
+			).format(remote_id)
+			altered_new = False
+		if altered_new:
+			# This document has no voucher in Tally yet, but Tally altered one: its REMOTEID was already
+			# taken (another site, a restored copy, a reset numbering series), or an earlier attempt did
+			# get through without an answer. Keep the id, so a Retry checks that voucher by read-back.
+			log.db_set("tally_masterid", guid, update_modified=False)
+			on_endpoint_reachable()
+			error = _(
+				"Tally changed its existing voucher {0} instead of creating a new one, so another voucher "
+				"may already have used this document's identity ({1}). Open voucher {0} in Tally: if it is "
+				"this document, click Retry; if it belonged to something else, that voucher has been "
+				"overwritten and must be put back in Tally by hand."
+			).format(guid, _remote_id_of(log))
+			if carriers:
+				error += " " + _("Before the post, Tally already had voucher(s) {0} carrying this identity.").format(
+					", ".join(carriers)
+				)
+			mark_failed(log_name, error, response_xml=result.raw, notify=True)
+			return TallyResponse(ok=False, raw=result.raw, error=error, guid=guid, error_kind=ERROR_PERMANENT)
 		if result.ok and guid and is_voucher:
 			if known_masterid and operation != "cancel" and result.created and guid != known_masterid:
 				# REMOTEID should have made Tally alter voucher `known_masterid`. A second one appeared.
@@ -740,7 +878,7 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 					# Remember the id even if the check below cannot finish.
 					log.db_set("tally_masterid", guid, update_modified=False)
 				verified = readback.read_back(
-					client, company, guid, log.request_xml, cancelled=operation == "cancel"
+					client, company, guid, log.request_xml, cancelled=operation == "cancel", voucher_date=voucher_date
 				)
 				if verified.state == readback.UNAVAILABLE:
 					return _hold_unverified(log_name, guid, verified, response_xml=result.raw)
@@ -754,7 +892,11 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 
 		if result.ok and guid:
 			on_endpoint_reachable()
-			mark_synced(log_name, guid, response_xml=result.raw, readback_result=verified)
+			posted = _posted_as(verified, operation)
+			mark_synced(
+				log_name, guid, response_xml=result.raw, readback_result=verified,
+				result_text=f"{posted} {note}".strip() if note else posted,
+			)
 			return result
 
 		if result.ok and not guid:
@@ -789,6 +931,92 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 			lock.release()
 		except Exception:
 			pass
+
+
+def _voucher_date(log) -> str:
+	"""
+	The voucher's date, for looking it up in Tally: the payload's, else the document's posting
+	date (a cancel payload carries none). "" when neither is known; the lookup then searches every year.
+	"""
+	try:
+		payload = frappe.parse_json(log.payload) or {}
+	except Exception:
+		payload = {}
+	value = payload.get("date") if isinstance(payload, dict) else ""
+	if not value and log.reference_doctype and log.reference_name:
+		meta = frappe.get_meta(log.reference_doctype)
+		if meta.has_field("posting_date"):
+			value = frappe.db.get_value(log.reference_doctype, log.reference_name, "posting_date")
+	return str(value or "")
+
+
+def _remote_id_of(log) -> str:
+	match = re.search(r'REMOTEID="([^"]*)"', log.request_xml or "")
+	return match.group(1) if match else (log.get("remote_id") or "")
+
+
+def _posted_as(verified, operation: str) -> str:
+	"""'Posted to Tally as Sales 12.': Tally's own voucher number, which may differ from the one sent (E2)."""
+	shape = verified.shape if verified else None
+	if operation == "cancel" or not shape or not shape.voucher_number:
+		return ""
+	return _("Posted to Tally as {0} {1}.").format(shape.voucher_type or _("voucher"), shape.voucher_number)
+
+
+def _resolve_master(client, settings, log) -> TallyResponse | None:
+	"""
+	Link this master to Tally's own when Tally holds the name; None when it is to be created.
+	See sync/master_links.py for the rules.
+	"""
+	from tally_connector.tally_connector.sync import master_links
+
+	if log.reference_doctype not in master_links.MASTER_TYPES:
+		return None
+	try:
+		payload = frappe.parse_json(log.payload) or {}
+	except Exception:
+		payload = {}
+	if not isinstance(payload, dict):
+		payload = {}
+
+	outcome = master_links.resolve(client, settings, log, payload)
+	if outcome.state == master_links.CREATE:
+		return None
+
+	if outcome.state == master_links.LINK:
+		on_endpoint_reachable()
+		record = outcome.record
+		name_key = master_links.MASTER_TYPES[log.reference_doctype][1]
+		payload["link"] = master_links.link_block(record, (payload.get(name_key) or "").strip())
+		frappe.db.set_value("Tally Sync Log", log.name, "payload", frappe.as_json(payload, indent=2), update_modified=False)
+		tally_id = record.guid or record.masterid
+		tally_type = master_links.MASTER_TYPES[log.reference_doctype][0]
+		mark_synced(
+			log.name,
+			tally_id,
+			operation="Link",
+			result_text=_("Linked to Tally {0} '{1}', which Tally already held. Nothing was written to Tally.").format(
+				tally_type, record.name
+			),
+		)
+		return TallyResponse(ok=True, raw="", guid=tally_id)
+
+	if outcome.state == master_links.WAIT:
+		on_endpoint_reachable()
+		payload["depends_on_logs"] = list(outcome.depends_on)
+		frappe.db.set_value("Tally Sync Log", log.name, "payload", frappe.as_json(payload, indent=2), update_modified=False)
+		set_waiting_on(log.name, outcome.depends_on[0], message=_("Not in Tally. The masters it needs there are being synced first."))
+		return TallyResponse(ok=False, raw="", error=outcome.message, error_kind=ERROR_TRANSIENT)
+
+	if outcome.state == master_links.HOLD:
+		if outcome.transient:
+			on_endpoint_unreachable(outcome.message)
+		hold_for_endpoint(log.name, outcome.message)
+		return TallyResponse(ok=False, raw="", error=outcome.message, error_kind=ERROR_TRANSIENT)
+
+	on_endpoint_reachable()
+	mark_failed(log.name, outcome.message, notify=True)
+	return TallyResponse(ok=False, raw="", error=outcome.message, error_kind=ERROR_PERMANENT)
 
 
 def _hold_unverified(log_name: str, masterid: str, attempt, response_xml: str = "") -> TallyResponse:
@@ -831,6 +1059,32 @@ def _unresolved_dependencies(log) -> tuple[str, str]:
 def process_direct_push(log_name: str, force: bool = False) -> TallyResponse:
 	"""Alias kept for older call sites / agent docs."""
 	return process_sync_log(log_name, force=force)
+
+
+SAVE_TRIGGERS = frozenset({"insert", "update"})
+
+
+def not_needed_yet(reference_doctype: str, reference_name: str, trigger: str) -> dict | None:
+	"""
+	A master goes to Tally when a voucher needs it, or when someone clicks Sync to Tally. Saving one
+	only updates a master the connector already handles for this Tally company (a log that is not Skipped:
+	Synced, linked, or waiting to be retried after a fix). Returns the result for a save that does nothing,
+	or None to carry on. Before this, every save could create a ledger: a bulk edit of 1,184 suppliers on
+	production on 19 Nov made 1,184 attempts, 768 of them refused.
+	"""
+	if trigger not in SAVE_TRIGGERS:
+		return None
+	log_name = find_log(reference_doctype, reference_name)
+	if log_name and frappe.db.get_value("Tally Sync Log", log_name, "status") != "Skipped":
+		return None
+	return {
+		"ok": True,
+		"skipped": True,
+		"status": "",
+		"message": _("{0} {1} goes to Tally when an invoice needs it, or with Sync to Tally.").format(
+			_(reference_doctype), reference_name
+		),
+	}
 
 
 def find_log(reference_doctype: str, reference_name: str) -> str:

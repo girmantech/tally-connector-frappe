@@ -1,75 +1,89 @@
 {
- "app": "tally_connector",
- "charts": [],
- "content": "[{\"id\":\"tc-header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Tally Connector</b></span>\",\"col\":12}},{\"id\":\"tc-settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Settings\",\"col\":4}},{\"id\":\"tc-log\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Sync Log\",\"col\":4}},{\"id\":\"tc-ledgers\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger\",\"col\":4}},{\"id\":\"tc-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger Map\",\"col\":4}},{\"id\":\"tc-godown-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Godown Map\",\"col\":4}}]",
- "creation": "2026-08-18 08:40:00.000000",
- "custom_blocks": [],
- "docstatus": 0,
- "doctype": "Workspace",
- "hide_custom": 0,
- "icon": "accounting",
- "idx": 0,
- "indicator_color": "green",
- "for_user": "",
- "is_hidden": 0,
- "label": "Tally Connector",
- "link_type": "DocType",
- "links": [],
- "modified": "2026-11-01 20:00:00.000000",
- "modified_by": "Administrator",
- "module": "Tally Connector",
- "name": "Tally Connector",
- "number_cards": [],
- "owner": "Administrator",
- "public": 1,
- "quick_lists": [],
- "roles": [
-  {
-   "role": "System Manager"
-  },
-  {
-   "role": "Accounts Manager"
-  }
- ],
- "sequence_id": 30.0,
- "shortcuts": [
-  {
-   "color": "Grey",
-   "doc_view": "List",
-   "label": "Tally Settings",
-   "link_to": "Tally Settings",
-   "type": "DocType"
-  },
-  {
-   "color": "Grey",
-   "doc_view": "List",
-   "label": "Tally Sync Log",
-   "link_to": "Tally Sync Log",
-   "stats_filter": "[]",
-   "type": "DocType"
-  },
-  {
-   "color": "Grey",
-   "doc_view": "List",
-   "label": "Tally Ledger",
-   "link_to": "Tally Ledger",
-   "type": "DocType"
-  },
-  {
-   "color": "Grey",
-   "doc_view": "List",
-   "label": "Tally Ledger Map",
-   "link_to": "Tally Ledger Map",
-   "type": "DocType"
-  },
-  {
-   "color": "Grey",
-   "doc_view": "List",
-   "label": "Tally Godown Map",
-   "link_to": "Tally Godown Map",
-   "type": "DocType"
-  }
- ],
- "title": "Tally Connector",
- "type": "Workspace"
+    "app": "tally_connector",
+    "charts": [],
+    "content": "[{\"id\":\"tc-header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Tally Connector</b></span>\",\"col\":12}},{\"id\":\"tc-settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Settings\",\"col\":4}},{\"id\":\"tc-log\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Sync Log\",\"col\":4}},{\"id\":\"tc-ledgers\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger\",\"col\":4}},{\"id\":\"tc-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Ledger Map\",\"col\":4}},{\"id\":\"tc-godown-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Godown Map\",\"col\":4}},{\"id\":\"tc-tax-map\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Tax Ledger Map\",\"col\":4}},{\"id\":\"tc-balances\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Tally Balance Comparison\",\"col\":4}}]",
+    "creation": "2026-08-18 08:40:00.000000",
+    "custom_blocks": [],
+    "docstatus": 0,
+    "doctype": "Workspace",
+    "hide_custom": 0,
+    "icon": "accounting",
+    "idx": 0,
+    "indicator_color": "green",
+    "for_user": "",
+    "is_hidden": 0,
+    "label": "Tally Connector",
+    "link_type": "DocType",
+    "links": [],
+    "modified": "2026-11-30 15:00:00.000000",
+    "modified_by": "Administrator",
+    "module": "Tally Connector",
+    "name": "Tally Connector",
+    "number_cards": [],
+    "owner": "Administrator",
+    "public": 1,
+    "quick_lists": [],
+    "roles": [
+        {
+            "role": "System Manager"
+        },
+        {
+            "role": "Accounts Manager"
+        }
+    ],
+    "sequence_id": 30.0,
+    "shortcuts": [
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Settings",
+            "link_to": "Tally Settings",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Sync Log",
+            "link_to": "Tally Sync Log",
+            "stats_filter": "[]",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Ledger",
+            "link_to": "Tally Ledger",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Ledger Map",
+            "link_to": "Tally Ledger Map",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Godown Map",
+            "link_to": "Tally Godown Map",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "List",
+            "label": "Tally Tax Ledger Map",
+            "link_to": "Tally Tax Ledger Map",
+            "type": "DocType"
+        },
+        {
+            "color": "Grey",
+            "doc_view": "",
+            "label": "Tally Balance Comparison",
+            "link_to": "Tally Balance Comparison",
+            "type": "Report"
+        }
+    ],
+    "title": "Tally Connector",
+    "type": "Workspace"
 }

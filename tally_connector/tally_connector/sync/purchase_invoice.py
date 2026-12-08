@@ -13,9 +13,16 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from tally_connector.tally_connector.sync import documents
-from tally_connector.tally_connector.sync.outbox import MappingError, already_synced, find_log
+from tally_connector.tally_connector.sync.gst_header import party_gst_header
+from tally_connector.tally_connector.sync.outbox import (
+	MappingError,
+	already_synced,
+	find_log,
+	narration_with_remote_id,
+	voucher_remote_id,
+)
 from tally_connector.tally_connector.voucher_model import AGAINST_REF, NEW_REF, TallyVoucher
-from tally_connector.tally_connector.xml_builder import make_remote_id, purchase_voucher
+from tally_connector.tally_connector.xml_builder import purchase_voucher
 
 DOCTYPE = "Purchase Invoice"
 VOUCHER_TYPE = "Purchase"
@@ -50,6 +57,10 @@ class PurchaseInvoiceAdapter(documents.DocumentAdapter):
 	def build(self, doc, settings) -> documents.Built:
 		payload = build_purchase_invoice_payload(doc, settings)
 		payload = {**payload, "voucher_type": self.voucher_type(settings, doc)}
+		payload = documents.apply_numbering(
+			payload, self.rule_row(settings, doc), name=doc.name, posting_date=doc.posting_date,
+			bill_no=doc.get("bill_no") or "", bill_date=doc.get("bill_date"),
+		)
 		return documents.Built(payload, purchase_voucher_from_payload(payload))
 
 
@@ -85,13 +96,18 @@ def purchase_voucher_from_payload(payload: dict) -> TallyVoucher:
 		bill_ref=payload["bill_ref"],
 		narration=payload["narration"],
 		remote_id=payload["remote_id"],
-		supplier_invoice_no=payload["supplier_invoice_no"],
-		supplier_invoice_date=payload["supplier_invoice_date"],
+		# A Sync Rule's Reference No. replaces the supplier bill number the payload always carries.
+		supplier_invoice_no=payload["reference"] if "reference" in payload else payload["supplier_invoice_no"],
+		supplier_invoice_date=payload["reference_date"] if "reference" in payload else payload["supplier_invoice_date"],
 		inventory_lines=payload["inventory_lines"],
 		ledger_lines=payload["ledger_lines"],
 		voucher_type=payload.get("voucher_type") or VOUCHER_TYPE,
 		bill_type=payload.get("bill_type") or NEW_REF,
 		outward=bool(payload.get("is_return")),
+		voucher_number=payload.get("voucher_number") or "",
+		gst=payload.get("gst_header") or None,
+		currency=payload.get("currency") or "",
+		party_foreign_amount=payload.get("party_foreign_amount") or 0.0,
 	)
 
 
@@ -102,8 +118,15 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 	Side effect: queues any Supplier / UOM / Item Group / Item not yet in Tally, and lists
 	their Sync Logs in depends_on_logs so the voucher waits for them.
 	"""
-	from tally_connector.tally_connector.sync.mapping import assert_gst_ledgers, resolve_godown, resolve_mapped_ledgers
+	from tally_connector.tally_connector.sync.mapping import (
+		assert_gst_ledgers,
+		resolve_godown,
+		resolve_mapped_ledgers,
+		resolve_tax_lines,
+		tally_currency,
+	)
 	from tally_connector.tally_connector.sync.masters import resolve_party_ledger_name
+	from tally_connector.tally_connector.sync.sales_invoice import _is_gst_ledger, _split_foreign
 	from tally_connector.tally_connector.sync.payment_entry import assert_company_mapped
 	from tally_connector.tally_connector.sync.stock_masters import resolve_stock_item
 
@@ -136,7 +159,6 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 
 	# Account legs first: local, side-effect free. Master queueing only once the voucher is postable.
 	account_refs = {("Account", row.expense_account) for row in pi.items}
-	account_refs |= {("Account", t.account_head) for t in taxes}
 	missing_account = [r.idx for r in pi.items if not r.expense_account]
 	if missing_account:
 		raise MappingError(_("Expense Account is missing on item row(s) {0}.").format(missing_account))
@@ -146,9 +168,22 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		tally_company,
 		(settings.get("tally_purchase_parent") or "").strip() or PURCHASE_GROUP,
 	)
+	# A tax row may split into rate-wise ledgers; each part is checked like a whole row was.
+	tax_lines = resolve_tax_lines(pi, taxes, tally_company)
 	assert_gst_ledgers(
-		[(t.get("gst_tax_type"), t.account_head, ledgers[("Account", t.account_head)]) for t in taxes], tally_company
+		[(t.get("gst_tax_type"), t.account_head, ledger) for t, parts in zip(taxes, tax_lines) for ledger, _part in parts],
+		tally_company,
 	)
+
+	# A foreign currency invoice, as on the sales side: lines and other charges carry
+	# their amount in the invoice's currency, GST and round-off stay in rupees, the supplier is owed the
+	# invoice in its currency without GST. A stock line's rupees may include valuation charges (freight,
+	# customs), so its foreign amount is its rupees at the invoice's rate, keeping both at one rate.
+	company_currency = frappe.get_cached_value("Company", pi.company, "default_currency")
+	invoice_currency = getattr(pi, "currency", None) or company_currency
+	foreign = bool(invoice_currency) and invoice_currency != company_currency
+	currency = tally_currency(invoice_currency, tally_company) if foreign else ""
+	rate = flt(getattr(pi, "conversion_rate", None)) or 1.0
 
 	inventory_lines = []
 	for row in stock_rows:
@@ -174,24 +209,41 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		godown = resolve_godown(row.get("warehouse"), tally_company)
 		if godown:
 			line["godown"] = godown
+		if foreign:
+			line["foreign_amount"] = flt(row.net_amount, 2) if stock_values is None else flt(amount / rate, 2)
 		_assert_within_accepted(row, pi)
 		batches = _row_batches(row, pi, qty, amount)
+		if batches and foreign:
+			_split_foreign(batches, line["foreign_amount"], amount)
 		if batches:
 			line["batches"] = batches
 		inventory_lines.append(line)
 
 	ledger_totals: dict[str, float] = {}
+	ledger_foreign: dict[str, float] = {}
+
+	def add_foreign(ledger, value):
+		ledger_foreign[ledger] = ledger_foreign.get(ledger, 0.0) + value
+
 	for row in ledger_rows:
 		ledger = ledgers[("Account", row.expense_account)]
 		ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + flt(row.base_net_amount, 2)
-	for t in taxes:
-		ledger = ledgers[("Account", t.account_head)]
-		signed = (-1 if t.add_deduct_tax == "Deduct" else 1) * flt(t.base_tax_amount_after_discount_amount, 2)
-		if t.category != VALUATION_ONLY:
-			ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + signed
-		# The stock line already carries this tax, so credit it back, as ERPNext's GL does.
-		if stock_values is not None and t.category in (VALUATION_ONLY, VALUATION_AND_TOTAL):
-			ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) - signed
+		if foreign:
+			add_foreign(ledger, flt(row.net_amount, 2))
+	for t, parts in zip(taxes, tax_lines):
+		sign = -1 if t.add_deduct_tax == "Deduct" else 1
+		base_total = flt(t.base_tax_amount_after_discount_amount, 2)
+		for ledger, part in parts:
+			signed = sign * part
+			in_currency = foreign and base_total and not (t.get("gst_tax_type") or _is_gst_ledger(ledger, tally_company))
+			signed_foreign = sign * flt(t.tax_amount_after_discount_amount) * part / base_total if in_currency else 0.0
+			if t.category != VALUATION_ONLY:
+				ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + signed
+				add_foreign(ledger, signed_foreign)
+			# The stock line already carries this tax, so credit it back, as ERPNext's GL does.
+			if stock_values is not None and t.category in (VALUATION_ONLY, VALUATION_AND_TOTAL):
+				ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) - signed
+				add_foreign(ledger, -signed_foreign)
 
 	party_amount = flt(pi.base_rounded_total or pi.base_grand_total, 2)
 	if is_return and party_amount >= 0:
@@ -215,21 +267,39 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		ledger = round_off[("Account", round_off_account)]
 		ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + balance
 
-	ledger_lines = [
-		{"ledger": ledger, "amount": flt(amount, 2)} for ledger, amount in ledger_totals.items() if flt(amount, 2)
-	]
+	ledger_lines = []
+	for ledger, amount in ledger_totals.items():
+		if not flt(amount, 2):
+			continue
+		line = {"ledger": ledger, "amount": flt(amount, 2)}
+		if flt(ledger_foreign.get(ledger), 2):
+			line["foreign_amount"] = flt(ledger_foreign[ledger], 2)
+		ledger_lines.append(line)
+	party_foreign = 0.0
+	if foreign:
+		party_foreign = flt(
+			sum(line.get("foreign_amount", 0.0) for line in inventory_lines)
+			+ sum(line.get("foreign_amount", 0.0) for line in ledger_lines),
+			2,
+		)
+		if not party_foreign:
+			raise MappingError(_("A {0} invoice must have an amount in {0} to send to Tally.").format(invoice_currency))
 
 	party_ledger = resolve_party_ledger_name("Supplier", pi.supplier)
 	bill_ref, bill_type, original_logs = bill_ref_for(pi), NEW_REF, []
-	if is_return and pi.get("return_against"):
+	if is_return and cint(pi.get("update_outstanding_for_self")):
+		# ERPNext keeps this Debit Note as its own bill and leaves the invoice's outstanding alone. It copies
+		# the supplier's bill number from the invoice, so its own name is the bill, not that number.
+		bill_ref = pi.name[:100]
+	elif is_return and pi.get("return_against"):
 		bill_ref, original_logs = _original_bill(pi.return_against)
 		bill_type = AGAINST_REF
 	depends_on_logs = original_logs + _queue_missing_masters(pi.supplier, [row.item_code for row in stock_rows])
 
-	remote_id = make_remote_id(tally_company, pi.name)
+	remote_id = voucher_remote_id(DOCTYPE, pi.name, tally_company)
 	remarks = (pi.remarks or "").strip()
 	narration = pi.name if not remarks or remarks == "No Remarks" else f"{pi.name}: {remarks}"
-	narration = f"{narration} [{remote_id}]"
+	narration = narration_with_remote_id(narration, remote_id)
 
 	payload = {
 		"company": tally_company,
@@ -240,7 +310,7 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 		"bill_ref": bill_ref,
 		"supplier_invoice_no": (pi.bill_no or "").strip(),
 		"supplier_invoice_date": str(pi.bill_date) if pi.bill_date else "",
-		"narration": narration[:250],
+		"narration": narration,
 		"remote_id": remote_id,
 		"inventory_lines": inventory_lines,
 		"ledger_lines": ledger_lines,
@@ -248,7 +318,15 @@ def build_purchase_invoice_payload(pi, settings) -> dict:
 	}
 	if is_return:
 		# Only on a return, so a Purchase keeps the payload it always had.
-		payload.update(is_return=1, bill_type=bill_type)
+		# A Debit Note voucher type may number by hand (NUMBERINGSTYLE Manual, seen on a client's Tally), and Tally
+		# then refuses a voucher with no number (EXCEPTIONS 1, no reason). Under automatic numbering it ignores it.
+		payload.update(is_return=1, bill_type=bill_type, voucher_number=pi.name)
+	if foreign:
+		payload.update(currency=currency, party_foreign_amount=party_foreign, conversion_rate=rate)
+	gst = party_gst_header(pi, party_ledger=party_ledger, tally_company=tally_company, gstin_field="supplier_gstin", address_field="supplier_address")
+	if gst:
+		# Only when there is one, so a voucher without it keeps the payload it always had.
+		payload["gst_header"] = gst
 	return payload
 
 
@@ -422,19 +500,16 @@ def _validate_supported(pi):
 		raise MappingError(_("Submit the Purchase Invoice before syncing to Tally."))
 	if cint(pi.is_paid):
 		raise MappingError(_("Paid Purchase Invoices (Is Paid checked) are not synced to Tally yet."))
-	company_currency = frappe.get_cached_value("Company", pi.company, "default_currency")
-	if pi.currency != company_currency:
-		raise MappingError(
-			_("Only {0} invoices are synced to Tally for now (this one is {1}).").format(
-				company_currency, pi.currency
-			)
-		)
+	# A foreign currency invoice is sent in its currency (tally_currency refuses an unknown one).
 
 
-def _queue_missing_masters(supplier: str, item_codes: list[str]) -> list[str]:
-	"""Queue every master this voucher needs that is not yet Synced; return their Sync Logs in push order."""
+def queue_missing_masters(party: str, item_codes: list[str], party_doctype: str = "Supplier") -> list[str]:
+	"""
+	Queue every master this voucher needs that is not yet Synced; return their Sync Logs in push order.
+	Shared with the Sales Invoice adapter, whose party is a Customer.
+	"""
 	from tally_connector.tally_connector.sync.masters import sync_party_ledger
-	from tally_connector.tally_connector.sync.stock_masters import sync_item, sync_item_group, sync_uom
+	from tally_connector.tally_connector.sync.stock_masters import sync_item
 
 	deps: list[str] = []
 
@@ -451,14 +526,33 @@ def _queue_missing_masters(supplier: str, item_codes: list[str]) -> list[str]:
 		if result.get("status") == "Pending" and result.get("log_name") and result["log_name"] not in deps:
 			deps.append(result["log_name"])
 
-	need("Supplier", supplier, lambda name, trigger: sync_party_ledger("Supplier", name, trigger=trigger))
+	need(party_doctype, party, lambda name, trigger: sync_party_ledger(party_doctype, name, trigger=trigger))
 	for item_code in dict.fromkeys(item_codes):
-		stock_uom, item_group = frappe.get_cached_value("Item", item_code, ["stock_uom", "item_group"])
-		need("UOM", stock_uom, sync_uom)
-		need("Item Group", item_group, sync_item_group)
-		# A batch item already in Tally may not have the flags yet; sync_item is a no-op if it has.
+		# The Item's own push brings its UOM and Item Group, and only when Tally does not hold
+		# the item already: an item linked to Tally's needs neither.
 		if cint(frappe.get_cached_value("Item", item_code, "has_batch_no")):
+			_assert_linked_item_keeps_batches(item_code)
+			# A batch item the connector made may not have the flags yet; sync_item is a no-op if it has.
 			need("Item", item_code, sync_item, even_if_synced=True)
 		else:
 			need("Item", item_code, sync_item)
 	return deps
+
+
+# The name tests and older callers know.
+_queue_missing_masters = queue_missing_masters
+
+
+def _assert_linked_item_keeps_batches(item_code: str) -> None:
+	"""A linked stock item is Tally's and is never altered, so its batch flag is checked, not set."""
+	from tally_connector.tally_connector.sync import master_links
+
+	log_name = find_log("Item", item_code)
+	link = master_links.link_of(frappe.get_doc("Tally Sync Log", log_name)) if log_name else {}
+	if link and not cint(link.get("tally_is_batchwise")):
+		raise MappingError(
+			_(
+				"Item {0} has batches in ERPNext, but Tally stock item '{1}' does not maintain batches. "
+				"Turn on Maintain in Batches for it in Tally, then sync the Item again."
+			).format(item_code, link.get("tally_name") or item_code)
+		)

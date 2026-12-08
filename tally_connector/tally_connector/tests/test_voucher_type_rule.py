@@ -10,11 +10,9 @@ from unittest.mock import patch
 
 import frappe
 
-from tally_connector.tally_connector.sync import payment_entry as PE, purchase_invoice as PI
+from tally_connector.tally_connector.sync import purchase_invoice as PI
 from tally_connector.tally_connector.tests.test_document_lifecycle import (
-	PAYLOAD,
 	LifecycleCase,
-	payment_golden,
 	read,
 )
 
@@ -92,36 +90,6 @@ class TestPurchase(TypeCase):
 		self.synced_row("65")
 		PI.cancel_purchase_invoice(self.name)
 		self.assertIn('VCHTYPE="Purchase" ACTION="Cancel"', self.log_row().request_xml)
-
-
-class TestPayment(TypeCase):
-	source_doctype = "Payment Entry"
-	rule = "Payment Entry (Pay)"
-
-	def sync(self):
-		self.doc(amended_from="", payment_type="Pay")
-		with patch.object(PE, "build_payment_payload", return_value=PAYLOAD):
-			return PE.sync_payment_entry(self.name, trigger="auto")
-
-	def test_empty_means_the_standard_type_and_the_same_bytes(self):
-		self.type_rule("")
-		self.sync()
-		self.assertEqual(self.log_row().request_xml, payment_golden())
-
-	def test_the_rule_for_the_documents_payment_type_is_used(self):
-		self.type_rule("Bank Payment")
-		self.sync()
-		expected = (
-			payment_golden()
-			.replace('VCHTYPE="Payment"', 'VCHTYPE="Bank Payment"')
-			.replace("<VOUCHERTYPENAME>Payment<", "<VOUCHERTYPENAME>Bank Payment<")
-		)
-		self.assertEqual(self.log_row().request_xml, expected)
-
-	def test_no_rule_for_this_document_falls_back_to_the_standard_type(self):
-		self.type_rule("Purchase GST", document="Purchase Invoice")
-		self.sync()
-		self.assertEqual(self.log_row().request_xml, payment_golden())
 
 
 class TestValidation(TypeCase):

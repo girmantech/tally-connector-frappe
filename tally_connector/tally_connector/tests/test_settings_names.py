@@ -76,7 +76,7 @@ class IntegrationTestItemRequest(IntegrationTestCase):
 			patch.object(SM, "set_source_fields"),
 			patch.object(SM, "enqueue_process_sync_log"),
 		):
-			SM.sync_item("X", trigger="update")
+			SM.sync_item("X", trigger="auto")
 		return sent["request_xml"]
 
 	def test_create_and_alter_carry_the_date(self):

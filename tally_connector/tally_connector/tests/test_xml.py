@@ -288,7 +288,7 @@ class TestTallyClientHeaders(unittest.TestCase):
 			extra_headers={"Authorization": "Basic abc", "ngrok-skip-browser-warning": "true"},
 		)
 		headers = client._request_headers()
-		self.assertEqual(headers["Content-Type"], "text/xml; charset=utf-8")
+		self.assertEqual(headers["Content-Type"], "text/xml;charset=UTF-16")
 		self.assertEqual(headers["Authorization"], "Basic abc")
 		self.assertEqual(headers["ngrok-skip-browser-warning"], "true")
 

@@ -21,9 +21,10 @@ Live-verified on POC Test Company: Purchase vouchers (13 real ones) and a Paymen
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from decimal import Decimal, InvalidOperation
 
-from tally_connector.tally_connector.xml_builder import build_voucher_by_masterid_export_xml
+from tally_connector.tally_connector.xml_builder import _tally_date_or_empty, build_voucher_by_masterid_export_xml
 from tally_connector.tally_connector.xml_reader import (
 	_direct_text,
 	_find_all,
@@ -76,8 +77,20 @@ class ReadBack:
 
 
 def _amount(text: str) -> Decimal:
+	"""
+	A voucher AMOUNT in the company's currency. A foreign currency leg reads
+	"-100.00 $ @ ₹ 106.20/ $ = -₹ 10620.00": its rupees are after "=". Read as a plain
+	number it was 0, so such a voucher compared equal whatever Tally held.
+	"""
+	raw = (text or "0").replace(",", "").strip() or "0"
+	if "=" in raw and "@" in raw:
+		right = raw.rsplit("=", 1)[1]
+		match = re.search(r"\d+(?:\.\d+)?", right)
+		if not match:
+			return Decimal("0.00")
+		raw = ("-" if "-" in right[: match.start()] else "") + match.group(0)
 	try:
-		return Decimal((text or "0").strip() or "0").quantize(Decimal("0.01"))
+		return Decimal(raw).quantize(Decimal("0.01"))
 	except InvalidOperation:
 		return Decimal("0.00")
 
@@ -211,9 +224,23 @@ def compare(sent: VoucherShape, found: VoucherShape) -> list[str]:
 	return diffs
 
 
-def lookup(client, company: str, master_id: str) -> ReadBack:
-	"""Export the voucher by MASTERID. FOUND (with its shape), MISSING, or UNAVAILABLE; nothing is compared."""
-	result = client.post_xml(build_voucher_by_masterid_export_xml(company, master_id))
+def lookup(client, company: str, master_id: str, voucher_date: str = "") -> ReadBack:
+	"""
+	Export the voucher by MASTERID. FOUND (with its shape), MISSING, or UNAVAILABLE; nothing is compared.
+
+	Tally searches only the dates it is given: with ``voucher_date`` that one day is searched
+	first, and every year only when the voucher is not on it (its date was changed in Tally). MISSING
+	is only ever concluded from the widest search.
+	"""
+	if _tally_date_or_empty(voucher_date):
+		looked = _lookup_in(client, company, master_id, voucher_date, voucher_date)
+		if looked.state != MISSING:
+			return looked
+	return _lookup_in(client, company, master_id, "", "")
+
+
+def _lookup_in(client, company: str, master_id: str, from_date: str, to_date: str) -> ReadBack:
+	result = client.post_xml(build_voucher_by_masterid_export_xml(company, master_id, from_date, to_date))
 	if not result.ok:
 		return ReadBack(
 			UNAVAILABLE,
@@ -229,14 +256,16 @@ def lookup(client, company: str, master_id: str) -> ReadBack:
 	return ReadBack(FOUND, shape=found)
 
 
-def read_back(client, company: str, master_id: str, request_xml: str, *, cancelled: bool = False) -> ReadBack:
+def read_back(
+	client, company: str, master_id: str, request_xml: str, *, cancelled: bool = False, voucher_date: str = ""
+) -> ReadBack:
 	"""
 	Export the voucher by MASTERID and judge it.
 
 	``cancelled=True`` is the check after a cancel push: the voucher must exist and be marked
 	cancelled; its contents are not compared (a cancelled voucher exports without ledger lines).
 	"""
-	looked = lookup(client, company, master_id)
+	looked = lookup(client, company, master_id, voucher_date)
 	if looked.state != FOUND:
 		return looked
 	found = looked.shape

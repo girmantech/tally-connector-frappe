@@ -23,6 +23,8 @@ from tally_connector.tally_connector.voucher_model import (
 	VoucherCancel,
 	TallyVoucher,
 	deemed_positive,
+	forex_amount,
+	forex_rate,
 	stock_line_flag,
 	tally_amount,
 )
@@ -64,8 +66,10 @@ def _envelope(company: str, voucher_xml: str) -> str:
 
 def render_import(voucher: TallyVoucher, company: str) -> str:
 	"""The Import Data message for ``voucher`` in Tally company ``company``."""
-	if voucher.gst is not None:
-		raise NotImplementedError("GST header fields are not written yet.")
+	if voucher.gst is not None and voucher.gst.tags() and not voucher.is_invoice:
+		raise NotImplementedError("A GST header is written on invoice-view vouchers only.")
+	if voucher.currency and not voucher.is_invoice:
+		raise NotImplementedError("A foreign currency voucher is written in the invoice view only.")
 	if voucher.is_invoice:
 		return _envelope(company, _invoice_voucher(voucher))
 	return _envelope(company, _accounting_voucher(voucher))
@@ -99,7 +103,14 @@ def _expiry_text(value: str) -> str:
 	return f"{day.day}-{MONTHS[day.month - 1]}-{day.year}"
 
 
-def _batch_allocations(line: InventoryLine, view: str, outward: bool = False) -> str:
+def _amount(debit: float, foreign: float, v: TallyVoucher | None, view: str) -> str:
+	"""A leg's AMOUNT: in rupees, or "<foreign> $ @ ₹ <rate>/ $ = ₹ <rupees>" on a foreign currency leg."""
+	if v is not None and v.currency and foreign:
+		return forex_amount(debit, foreign, v.currency, base=v.base_currency, view=view)
+	return tally_amount(debit, view=view)
+
+
+def _batch_allocations(line: InventoryLine, view: str, outward: bool = False, voucher: TallyVoucher | None = None) -> str:
 	"""
 	One BATCHALLOCATIONS.LIST per batch. Tags and order as proven live (verified on TallyPrime).
 	Stock going out names the batch only: its dates are the ones it came in with (S3).
@@ -108,7 +119,7 @@ def _batch_allocations(line: InventoryLine, view: str, outward: bool = False) ->
 	unit = xml_text(line.unit)
 	parts = []
 	for batch in line.batches:
-		amt = tally_amount(batch.amount, view=view)
+		amt = _amount(batch.amount, batch.foreign_amount, voucher, view)
 		qty = f"{format_quantity(batch.qty)} {unit}"
 		dates = ""
 		if batch.mfg_date and not outward:
@@ -130,6 +141,10 @@ def _batch_allocations(line: InventoryLine, view: str, outward: bool = False) ->
 
 def _invoice_voucher(v: TallyVoucher) -> str:
 	party_xml = xml_text(v.party_ledger)
+	# Only when set, so a Purchase keeps the XML it always had (golden tests).
+	number_xml = f"\n\t\t\t\t\t\t<VOUCHERNUMBER>{xml_text(v.voucher_number)}</VOUCHERNUMBER>" if v.voucher_number else ""
+	# Only when there is one, so a voucher without it keeps the XML it always had (golden tests).
+	gst_xml = "".join(f"\n\t\t\t\t\t\t<{tag}>{xml_text(value)}</{tag}>" for tag, value in (v.gst.tags() if v.gst else ()))
 	reference_xml = ""
 	if v.reference:
 		reference_xml += f"\n\t\t\t\t\t\t<REFERENCE>{xml_text(v.reference)}</REFERENCE>"
@@ -139,11 +154,13 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 	stock_flag = stock_line_flag(outward=v.outward)
 	parts = []
 	for line in v.inventory_lines:
-		amt = tally_amount(line.amount, view=v.view)
+		amt = _amount(line.amount, line.foreign_amount, v, v.view)
 		unit = xml_text(line.unit)
 		qty = f"{format_quantity(line.qty)} {unit}"
 		rate = f"{format_rate(line.rate)}/{unit}"
-		allocations = _batch_allocations(line, v.view, v.outward) if line.batches else f"""
+		if v.currency and line.foreign_amount and line.qty:
+			rate = forex_rate(line.rate, line.foreign_amount / line.qty, v.currency, base=v.base_currency, unit=unit)
+		allocations = _batch_allocations(line, v.view, v.outward, v) if line.batches else f"""
 							<BATCHALLOCATIONS.LIST>
 								<GODOWNNAME>{xml_text(line.godown or DEFAULT_GODOWN)}</GODOWNNAME>
 								<AMOUNT>{amt}</AMOUNT>
@@ -169,7 +186,7 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 
 	# The party line comes after the stock lines and before the other ledger lines.
 	for line in sorted(v.ledger_lines, key=lambda l: not l.is_party):
-		amt = tally_amount(line.amount, view=v.view)
+		amt = _amount(line.amount, line.foreign_amount, v, v.view)
 		flag = deemed_positive(line, view=v.view, outward=v.outward)
 		if line.is_party:
 			bills = "".join(
@@ -177,7 +194,7 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 							<BILLALLOCATIONS.LIST>
 								<NAME>{xml_text(bill.name)}</NAME>
 								<BILLTYPE>{xml_text(bill.bill_type)}</BILLTYPE>
-								<AMOUNT>{tally_amount(bill.amount, view=v.view)}</AMOUNT>
+								<AMOUNT>{_amount(bill.amount, bill.foreign_amount, v, v.view)}</AMOUNT>
 							</BILLALLOCATIONS.LIST>"""
 				for bill in line.bills
 			)
@@ -202,10 +219,10 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 
 	return f"""					<VOUCHER{_remote_attr(v)} VCHTYPE="{xml_text(v.voucher_type)}" ACTION="{xml_text(v.action)}" OBJVIEW="Invoice Voucher View">
 						<DATE>{xml_text(tally_date(v.date))}</DATE>
-						<VOUCHERTYPENAME>{xml_text(v.voucher_type)}</VOUCHERTYPENAME>{reference_xml}
+						<VOUCHERTYPENAME>{xml_text(v.voucher_type)}</VOUCHERTYPENAME>{number_xml}{reference_xml}
 						<PARTYLEDGERNAME>{party_xml}</PARTYLEDGERNAME>
 						<PARTYNAME>{party_xml}</PARTYNAME>
-						<NARRATION>{xml_text(v.narration)}</NARRATION>
+						<NARRATION>{xml_text(v.narration)}</NARRATION>{gst_xml}
 						<ISINVOICE>Yes</ISINVOICE>
 						<VCHENTRYMODE>{v.entry_mode}</VCHENTRYMODE>
 						<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>{"".join(parts)}

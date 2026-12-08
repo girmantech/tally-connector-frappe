@@ -4,12 +4,11 @@
 """
 Sync Customer / Supplier as Tally party ledgers.
 
-ERPNext is the source of truth for masters in this connector: a Customer/Supplier
-created or edited in ERPNext is pushed to Tally on insert/update, idempotently,
-without checking what (if anything) already exists in Tally under that name. A
-client with years of pre-existing Tally history is expected to migrate that data
-into ERPNext first -- that is a separate, one-time exercise, not something this
-sync engine reconciles with on every write. See docs/PHASE_1_SYNC_SEQUENCING.md.
+A Customer/Supplier goes to Tally when a voucher needs it or by hand (Sync to Tally); a later
+save updates the ledger the connector already handles. Before a ledger is created, the worker looks its name up in Tally: a party
+ledger Tally already holds is linked, not created, and is never altered by the connector
+afterwards (sync/master_links.py). That is what lets a business that imported its
+Tally masters into ERPNext start syncing without duplicates.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ import frappe
 from frappe import _
 
 from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync.master_links import linked_name, still_linked
 from tally_connector.tally_connector.sync.outbox import (
 	DIRECTION_ERP_TO_TALLY,
 	MappingError,
@@ -29,6 +29,7 @@ from tally_connector.tally_connector.sync.outbox import (
 	is_connector_enabled,
 	is_rule_enabled,
 	mark_failed,
+	not_needed_yet,
 	set_source_fields,
 )
 from tally_connector.tally_connector.xml_builder import (
@@ -98,6 +99,9 @@ def sync_party_ledger(doctype: str, name: str, trigger: str = "manual") -> dict:
 	last successful push."""
 	if doctype not in PARTY_DOCTYPES:
 		frappe.throw(_("Only Customer and Supplier master sync is supported."))
+	waiting = not_needed_yet(doctype, name, trigger)
+	if waiting:
+		return waiting
 
 	doc = frappe.get_doc(doctype, name)
 	settings = get_settings()
@@ -184,7 +188,8 @@ def resolve_party_ledger_name(doctype: str, name: str) -> str:
 	ERPNext fields, never looked up in Tally. This is what makes master resolution
 	idempotent and independent of Tally reachability."""
 	doc = frappe.get_doc(doctype, name)
-	return _intended_ledger_name(doc)
+	# A party linked to a ledger Tally already held goes by Tally's own name.
+	return linked_name(doctype, name) or _intended_ledger_name(doc)
 
 
 def _parent_group(doctype: str, settings) -> str:
@@ -236,6 +241,12 @@ def build_party_payload(doc, settings, *, existing_log=None) -> dict | None:
 
 	gstin = (doc.get("gstin") or "").strip()
 	remote_id = make_ledger_remote_id(tally_company, doctype, doc.name)
+
+	linked = still_linked(existing_log, ledger_name)
+	if linked:
+		return None
+	if linked is False:
+		existing_log = None
 
 	# A Tally id means the ledger already exists, even if a later Alter Failed.
 	# Only a never-synced (or failed Create) row should retry as Create.

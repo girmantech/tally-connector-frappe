@@ -136,18 +136,38 @@ def build_auth_headers_from_settings(settings) -> dict[str, str]:
 			headers["Authorization"] = f"Basic {token}"
 		return headers
 
-	pairs = (
-		("tunnel_auth_header_name", "tunnel_auth_header_value"),
-		("tunnel_auth_header_name_2", "tunnel_auth_header_value_2"),
-	)
-	for name_field, value_field in pairs:
-		name = (settings.get(name_field) or "").strip()
-		if not name:
-			continue
-		value = _get_password_field(settings, value_field)
-		if value:
-			headers[name] = value
+	name = (settings.get("tunnel_auth_header_name") or "").strip()
+	value = _get_password_field(settings, "tunnel_auth_header_value") if name else ""
+	if name and value:
+		headers[name] = value
 	return headers
+
+
+# The gateway reads a UTF-8 body as single-byte text, so every non-ASCII character is stored broken
+# ("₹" became "â‚¹", "–" became "â€“") and every export answers "?" for it (₹, €, the currency
+# symbols themselves). In UTF-16 both ways the text survives. Verified live, TallyPrime 7.1, 2026-11-26.
+REQUEST_CONTENT_TYPE = "text/xml;charset=UTF-16"
+
+
+def encode_request(xml: str) -> bytes:
+	"""UTF-16 with a byte-order mark, as the gateway accepted it live."""
+	return (xml or "").encode("utf-16")
+
+
+def response_text(response) -> str:
+	"""
+	The reply as text. Tally answers a UTF-16 request in UTF-16 little-endian with no byte-order mark
+	(live) and says so in Content-Type; a tunnel or proxy error page comes in its own charset.
+	"""
+	content = getattr(response, "content", None)
+	if isinstance(content, (bytes, bytearray)) and content:
+		if content[:2] in (b"\xff\xfe", b"\xfe\xff"):
+			return bytes(content).decode("utf-16", errors="replace")
+		headers = getattr(response, "headers", None) or {}
+		content_type = str(headers.get("Content-Type") or headers.get("content-type") or "").lower()
+		if "utf-16" in content_type:
+			return bytes(content).decode("utf-16-le", errors="replace")
+	return getattr(response, "text", "") or ""
 
 
 class TallyClient:
@@ -166,14 +186,6 @@ class TallyClient:
 	@classmethod
 	def from_settings(cls, settings) -> TallyClient:
 		base_url = (settings.tally_base_url or "").strip()
-		if not base_url and getattr(settings, "host", None):
-			# Legacy fallback before migrate patch
-			host = (settings.host or "").strip()
-			port = int(settings.port or 9000)
-			if host.startswith("http://") or host.startswith("https://"):
-				base_url = f"{host.rstrip('/')}:{port}"
-			else:
-				base_url = f"http://{host}:{port}"
 		timeout = int(getattr(settings, "request_timeout_sec", None) or 45)
 		return cls(
 			base_url=base_url,
@@ -182,7 +194,7 @@ class TallyClient:
 		)
 
 	def _request_headers(self) -> dict[str, str]:
-		headers = {"Content-Type": "text/xml; charset=utf-8"}
+		headers = {"Content-Type": REQUEST_CONTENT_TYPE}
 		headers.update(self.extra_headers)
 		return headers
 
@@ -195,14 +207,14 @@ class TallyClient:
 		try:
 			response = requests.post(
 				self.endpoint,
-				data=self.last_request_xml.encode("utf-8"),
+				data=encode_request(self.last_request_xml),
 				headers=self._request_headers(),
 				timeout=timeout if timeout is not None else self.timeout,
 				# Never follow redirects: requests strips Authorization across hosts but
 				# not custom headers, so a redirect would leak tunnel auth secrets.
 				allow_redirects=False,
 			)
-			self.last_response_xml = response.text or ""
+			self.last_response_xml = response_text(response)
 			status = response.status_code
 			if 300 <= status < 400:
 				return TallyResponse(

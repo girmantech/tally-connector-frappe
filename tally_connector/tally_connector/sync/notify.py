@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from frappe.utils import get_url_to_form
+from frappe.utils import cint, get_url_to_form
 
 
 def notify_sync_failure(log_name: str, error: str):
@@ -145,7 +145,18 @@ def notify_endpoint_recovered(since: str = "", pending_count: int = 0):
 		frappe.log_error(title="Tally Connector: notify_endpoint_recovered failed")
 
 
+def alerts_stopped() -> bool:
+	"""Tally Settings > Stop Email Alerts. Read raw, so a site that has not migrated yet keeps its emails."""
+	rows = frappe.db.sql(
+		"select value from `tabSingles` where doctype = 'Tally Settings' and field = 'stop_email_alerts'"
+	)
+	return bool(rows and cint(rows[0][0]))
+
+
 def _manager_emails() -> list[str]:
+	"""Every alert in this module asks here first; an empty list means no email is sent."""
+	if alerts_stopped():
+		return []
 	roles = ("Accounts Manager", "System Manager")
 	users = frappe.get_all(
 		"Has Role",

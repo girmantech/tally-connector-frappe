@@ -133,6 +133,11 @@ class TestSuggestions(IntegrationTestCase):
 		patcher = patch.object(mapping.frappe, "get_all", side_effect=lambda doctype, *a, **k: gst_accounts if doctype == "GST Account" else real(doctype, *a, **k))
 		patcher.start()
 		self.addCleanup(patcher.stop)
+		# GST Account comes from India Compliance; the suggestions are checked without it installed too.
+		real_exists = frappe.db.exists
+		exists = patch.object(mapping.frappe.db, "exists", side_effect=lambda dt, *a, **k: True if (dt, *a) == ("DocType", "GST Account") else real_exists(dt, *a, **k))
+		exists.start()
+		self.addCleanup(exists.stop)
 
 	def rows(self):
 		return {(r.account, r.gst_rate): r.tally_ledger_name for r in frappe.get_all(RATE_MAP_DOCTYPE, filters={"tally_company": CO}, fields=["account", "gst_rate", "tally_ledger_name"])}

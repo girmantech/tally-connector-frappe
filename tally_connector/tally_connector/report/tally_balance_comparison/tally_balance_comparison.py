@@ -24,10 +24,12 @@ def execute(filters=None):
 		)
 	except BC.TallyUnavailable as exc:
 		frappe.throw(str(exc), title=_("Tally did not answer"))
+	# The summary counts every row, so hiding matches does not report none.
+	summary = _summary(rows, view)
 	if filters.only_differences:
 		rows = [row for row in rows if row.status != BC.MATCH]
 	data = [_party_dict(row) for row in rows] if view == "Party" else [_bill_dict(row) for row in rows]
-	return (_party_columns() if view == "Party" else _bill_columns()), data, None, None, _summary(rows, view)
+	return (_party_columns() if view == "Party" else _bill_columns()), data, None, None, summary
 
 
 def _party_dict(row):

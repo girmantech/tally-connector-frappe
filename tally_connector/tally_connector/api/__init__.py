@@ -135,6 +135,11 @@ def sync_item(name: str):
 def retry_sync_log(name: str):
 	log = frappe.get_doc("Tally Sync Log", name)
 	log.check_permission("write")
+	# A retry posts the document itself, or creates a Payment Entry from Tally: the user must be allowed that too.
+	if log.direction == "Tally to ERPNext":
+		frappe.has_permission("Payment Entry", "create", throw=True)
+	elif log.reference_doctype and log.reference_name and frappe.db.exists(log.reference_doctype, log.reference_name):
+		frappe.get_doc(log.reference_doctype, log.reference_name).check_permission("write")
 	if log.status == "Synced" and tally_ref(log):
 		return {
 			"ok": True,

@@ -131,6 +131,58 @@ class TestCompareBills(IntegrationTestCase):
 		self.assertEqual(rows, [])
 
 
+class TestLedgerParties(IntegrationTestCase):
+	"""A party is paired with its Tally ledger the way the connector finds it when posting or pulling, not by Ledger Map alone."""
+
+	def setUp(self):
+		super().setUp()
+		self.addCleanup(frappe.db.rollback)
+		self.co = "LP Tally Co"
+		tag = frappe.generate_hash(length=6)
+		self.tag = tag
+		self.mapped = self.customer(f"LP Mapped {tag}", tally_ledger_name=f"Ignored {tag}")
+		self.override = self.customer(f"LP Override {tag}", tally_ledger_name=f"override  ledger {tag}")
+		self.linked = self.customer(f"LP Linked {tag}")
+		self.named = self.customer(f"LP Named {tag}")
+		self.absent = self.customer(f"LP Absent {tag}")
+		self.elsewhere = self.customer(f"LP Elsewhere {tag}")
+		self.row("Tally Ledger Map", erp_doctype="Customer", erp_name=self.mapped, tally_company=self.co, status="Mapped", tally_ledger_name=f"Map Ledger {tag}")
+		self.row("Tally Ledger Map", erp_doctype="Customer", erp_name=self.elsewhere, tally_company="Another Co", status="Mapped", tally_ledger_name=f"Map Ledger {tag}")
+		link = {"link": {"origin": "Linked", "tally_name": f"Linked Ledger {tag}"}}
+		self.row("Tally Sync Log", reference_doctype="Customer", reference_name=self.linked, direction="ERPNext to Tally", status="Synced", tally_company=self.co, payload=frappe.as_json(link))
+		self.tally = [f"Map Ledger {tag}", f"Override Ledger {tag}", f"Linked Ledger {tag}", f"lp  NAMED {tag}", f"Ignored {tag}"]
+
+	def customer(self, name, tally_ledger_name=""):
+		return frappe.get_doc({"doctype": "Customer", "customer_name": name, "tally_ledger_name": tally_ledger_name}).insert(ignore_permissions=True, ignore_mandatory=True).name
+
+	def row(self, doctype, **values):
+		doc = frappe.get_doc({"doctype": doctype, **values})
+		doc.name = frappe.generate_hash(length=12)
+		doc.db_insert()
+
+	def test_each_party_is_found_once_under_tallys_spelling(self):
+		got = {ledger: sorted(parties) for ledger, parties in BC.ledger_parties(self.co, "Customer", self.tally).items() if self.tag in ledger}
+		self.assertEqual(got, {
+			f"Map Ledger {self.tag}": [self.mapped],
+			f"Override Ledger {self.tag}": [self.override],
+			f"Linked Ledger {self.tag}": [self.linked],
+			f"lp  NAMED {self.tag}": [self.named],
+		}, "map row first, then the party's Tally Ledger Name, the ledger it was linked to, and its own name if Tally holds it")
+
+	def test_a_party_named_like_no_tally_ledger_stays_unpaired(self):
+		got = BC.ledger_parties(self.co, "Customer", [])
+		paired = {party for parties in got.values() for party in parties}
+		self.assertNotIn(self.absent, paired)
+		self.assertNotIn(self.named, paired, "its own name counts only for a ledger Tally holds")
+		self.assertIn(self.override, got[f"override  ledger {self.tag}"], "a Tally Ledger Name typed by hand is kept even when Tally lacks it")
+
+	def test_a_party_found_by_name_is_compared_not_shown_twice(self):
+		ledger = f"lp  NAMED {self.tag}"
+		rows = BC.compare_parties("Customer", {ledger: _rec(ledger, 201.0)}, {self.named: (201.0, 0.0, "")}, BC.ledger_parties(self.co, "Customer", [ledger]), 1.0)
+		mine = [(r.tally_ledger, r.erp_parties, r.status) for r in rows if self.named in r.erp_parties]
+		self.assertEqual(mine, [(ledger, [self.named], BC.MATCH)])
+
+
 class TestErpSide(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()

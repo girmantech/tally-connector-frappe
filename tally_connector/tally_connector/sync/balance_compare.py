@@ -5,8 +5,8 @@
 Tally vs ERPNext balances: read only, on both sides.
 
 Each party's balance on a date in Tally (its ledger's closing balance) against ERPNext (GL Entry), and each
-open bill in Tally against ERPNext's open documents (Payment Ledger Entry). Parties are paired through Tally
-Ledger Map; several ERPNext parties sharing one Tally ledger are added up. Bills are paired by name:
+open bill in Tally against ERPNext's open documents (Payment Ledger Entry). Parties are paired with ledgers the
+way the connector finds them (ledger_parties); several ERPNext parties sharing one Tally ledger are added up. Bills are paired by name:
 the bill name the connector sends (the invoice's name, or a Purchase Invoice's supplier bill number) and, for a
 payment imported from Tally, the bill names that payment carried. Amounts are in the company's currency, debit
 positive: a customer who owes us is positive, a supplier we owe is negative.
@@ -116,16 +116,57 @@ def tally_open_bills(client, tally_company: str, as_on) -> list:
 # ---------------------------------------------------------------- ERPNext side
 
 
-def ledger_parties(tally_company: str, party_type: str) -> dict[str, list[str]]:
-	"""Tally ledger -> the ERPNext parties mapped to it."""
-	out: dict[str, list[str]] = defaultdict(list)
+PARTY_NAME_FIELDS = {"Customer": "customer_name", "Supplier": "supplier_name"}
+
+
+def ledger_parties(tally_company: str, party_type: str, tally_ledgers=()) -> dict[str, list[str]]:
+	"""
+	Tally ledger -> the ERPNext parties on it, each party once, found the way the connector finds them when it
+	posts or pulls: its Tally Ledger Map row, else its Tally Ledger Name, else the ledger it was linked to when it
+	was first synced, else a ledger of its own name that Tally holds. ``tally_ledgers`` are the names Tally gave;
+	a party is filed under Tally's own spelling of its ledger (case and spacing aside, as Tally reads names).
+	"""
+	spelling = {_key(name): name for name in tally_ledgers}
+
+	def in_tally(name: str) -> str:
+		name = (name or "").strip()
+		return spelling.get(_key(name), name)
+
+	party_ledger: dict[str, str] = {}
 	for row in frappe.get_all(
 		"Tally Ledger Map",
 		filters={"tally_company": tally_company, "erp_doctype": party_type, "status": "Mapped"},
 		fields=["erp_name", "tally_ledger_name"],
 	):
 		if (row.tally_ledger_name or "").strip():
-			out[row.tally_ledger_name.strip()].append(row.erp_name)
+			party_ledger.setdefault(row.erp_name, in_tally(row.tally_ledger_name))
+
+	name_field = PARTY_NAME_FIELDS[party_type]
+	has_override = frappe.get_meta(party_type).has_field("tally_ledger_name")
+	parties = frappe.get_all(party_type, fields=["name", name_field, *(["tally_ledger_name"] if has_override else [])])
+	for party in parties:
+		if party.name not in party_ledger and has_override and (party.tally_ledger_name or "").strip():
+			party_ledger[party.name] = in_tally(party.tally_ledger_name)
+
+	from tally_connector.tally_connector.sync.master_links import link_of
+
+	for log in frappe.get_all(
+		"Tally Sync Log",
+		filters={"tally_company": tally_company, "reference_doctype": party_type, "direction": "ERPNext to Tally", "status": "Synced"},
+		fields=["reference_name", "payload"],
+	):
+		linked = (link_of(log).get("tally_name") or "").strip()
+		if linked and log.reference_name not in party_ledger:
+			party_ledger[log.reference_name] = in_tally(linked)
+
+	for party in parties:
+		own = (party.get(name_field) or party.name or "").strip()
+		if party.name not in party_ledger and _key(own) in spelling:
+			party_ledger[party.name] = spelling[_key(own)]
+
+	out: dict[str, list[str]] = defaultdict(list)
+	for party, ledger in party_ledger.items():
+		out[ledger].append(party)
 	return out
 
 
@@ -302,11 +343,16 @@ def compare(erp_company: str, as_on, party_types: list[str], view: str = "Party"
 	bills = tally_open_bills(client, tally_company, as_on) if view == "Bill" else None
 	rows: list = []
 	for party_type in party_types:
-		ledger_map = ledger_parties(tally_company, party_type)
 		if view == "Bill":
+			# A ledger with no open bill is not in the bills; discovery's copy of Tally's ledgers still names it.
+			known = {bill.ledger for bill in bills} | set(
+				frappe.get_all("Tally Ledger", filters={"tally_company": tally_company, "is_present": 1}, pluck="ledger_name")
+			)
+			ledger_map = ledger_parties(tally_company, party_type, known)
 			documents = erp_open_documents(erp_company, party_type, as_on)
 			rows.extend(compare_bills(party_type, bills, documents, ledger_map, tolerance, ledger))
 		else:
 			tally = tally_party_balances(client, tally_company, party_type, as_on)
+			ledger_map = ledger_parties(tally_company, party_type, tally)
 			rows.extend(compare_parties(party_type, tally, erp_party_balances(erp_company, party_type, as_on), ledger_map, tolerance))
 	return rows

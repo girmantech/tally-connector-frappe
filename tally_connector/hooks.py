@@ -113,7 +113,7 @@ after_migrate = "tally_connector.install.after_migrate"
 # Uninstallation
 # ------------
 
-# before_uninstall = "tally_connector.uninstall.before_uninstall"
+before_uninstall = "tally_connector.install.before_uninstall"
 # after_uninstall = "tally_connector.uninstall.after_uninstall"
 
 # Integration Setup

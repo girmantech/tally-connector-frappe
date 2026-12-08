@@ -80,7 +80,9 @@ class TestPurchase(TypeCase):
 	def test_cancel_uses_the_type_it_was_posted_with_even_if_the_rule_changed(self):
 		self.type_rule("Purchase GST")
 		self.sync()
-		frappe.db.set_value("Tally Sync Log", self.log_row().name, {"status": "Synced", "tally_masterid": "65"})
+		frappe.db.set_value(
+			"Tally Sync Log", self.log_row().name, {"status": "Synced", "tally_masterid": "65"}
+		)
 		self.type_rule("Purchase Other")
 		PI.cancel_purchase_invoice(self.name)
 		self.assertIn('VCHTYPE="Purchase GST" ACTION="Cancel"', self.log_row().request_xml)

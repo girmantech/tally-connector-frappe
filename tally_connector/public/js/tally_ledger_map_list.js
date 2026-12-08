@@ -23,7 +23,15 @@ frappe.listview_settings["Tally Ledger Map"] = {
 		listview.page.add_inner_button(__("Import CSV"), () => {
 			const d = new frappe.ui.Dialog({
 				title: __("Import Mapping CSV"),
-				fields: [{ fieldname: "csv", fieldtype: "Code", label: __("CSV"), reqd: 1, options: "CSV" }],
+				fields: [
+					{
+						fieldname: "csv",
+						fieldtype: "Code",
+						label: __("CSV"),
+						reqd: 1,
+						options: "CSV",
+					},
+				],
 				primary_action_label: __("Import"),
 				primary_action(values) {
 					frappe.call({
@@ -38,7 +46,11 @@ frappe.listview_settings["Tally Ledger Map"] = {
 									{
 										message: __(
 											"Import: {0} mapped, {1} conflict, {2} skipped",
-											[r.message.mapped || 0, r.message.conflict || 0, r.message.skipped || 0]
+											[
+												r.message.mapped || 0,
+												r.message.conflict || 0,
+												r.message.skipped || 0,
+											]
 										),
 										indicator: "blue",
 									},
@@ -59,10 +71,11 @@ frappe.listview_settings["Tally Ledger Map"] = {
 					listview.refresh();
 					if (r.message) {
 						frappe.show_alert({
-							message: __(
-								"Auto-match: {0} mapped, {1} unmapped, {2} ambiguous",
-								[r.message.mapped || 0, r.message.unmapped || 0, r.message.ambiguous || 0]
-							),
+							message: __("Auto-match: {0} mapped, {1} unmapped, {2} ambiguous", [
+								r.message.mapped || 0,
+								r.message.unmapped || 0,
+								r.message.ambiguous || 0,
+							]),
 							indicator: "blue",
 						});
 					}

@@ -18,14 +18,13 @@ def notify_sync_failure(log_name: str, error: str):
 
 		log = frappe.get_doc("Tally Sync Log", log_name)
 		link = get_url_to_form("Tally Sync Log", log_name)
-		subject_ref = log.reference_name or _("Tally voucher {0}").format(log.tally_masterid or log.tally_guid or "")
+		subject_ref = log.reference_name or _("Tally voucher {0}").format(
+			log.tally_masterid or log.tally_guid or ""
+		)
 		subject = _("Tally sync failed: {0} {1}").format(log.reference_doctype, subject_ref)
 		# Never include tunnel secrets / auth header values
 		message = _(
-			"<p>Tally sync failed for <b>{0}</b> <b>{1}</b>.</p>"
-			"<p>Sync Log: <a href=\"{2}\">{3}</a></p>"
-			"<p>Error: {4}</p>"
-			"<p>Check Tally Settings (URL, tunnel auth) and that Tally + tunnel are running.</p>"
+			'<p>Tally sync failed for <b>{0}</b> <b>{1}</b>.</p><p>Sync Log: <a href="{2}">{3}</a></p><p>Error: {4}</p><p>Check Tally Settings (URL, tunnel auth) and that Tally + tunnel are running.</p>'
 		).format(
 			frappe.utils.escape_html(log.reference_doctype),
 			frappe.utils.escape_html(subject_ref),
@@ -58,22 +57,20 @@ def notify_tally_change(log_name: str, change: str):
 		pe_ref = log.reference_name or ""
 		subject = _("Tally payment {0}: voucher {1}").format(_(change), voucher)
 		pe_link = (
-			'<a href="{0}">{1}</a>'.format(get_url_to_form("Payment Entry", pe_ref), frappe.utils.escape_html(pe_ref))
+			'<a href="{0}">{1}</a>'.format(
+				get_url_to_form("Payment Entry", pe_ref), frappe.utils.escape_html(pe_ref)
+			)
 			if pe_ref
 			else _("(none)")
 		)
-		message = (
-			_("<p>Payment voucher <b>{0}</b> was changed in Tally after it was imported: <b>{1}</b>.</p>").format(
-				frappe.utils.escape_html(voucher), frappe.utils.escape_html(_(change))
-			)
-			+ _("<p>Payment Entry: {0}</p>").format(pe_link)
-			+ _("<p>Sync Log: <a href=\"{0}\">{1}</a></p>").format(
-				get_url_to_form("Tally Sync Log", log_name), frappe.utils.escape_html(log_name)
-			)
-			+ _(
-				"<p>The Payment Entry has <b>not</b> been changed. Check it against Tally and cancel or amend it "
-				"if needed, then clear <i>Changed in Tally</i> on the Sync Log.</p>"
-			)
+		message = _(
+			'<p>Payment voucher <b>{0}</b> was changed in Tally after it was imported: <b>{1}</b>.</p><p>Payment Entry: {2}</p><p>Sync Log: <a href="{3}">{4}</a></p><p>The Payment Entry has <b>not</b> been changed. Check it against Tally and cancel or amend it if needed, then clear <i>Changed in Tally</i> on the Sync Log.</p>'
+		).format(
+			frappe.utils.escape_html(voucher),
+			frappe.utils.escape_html(_(change)),
+			pe_link,
+			get_url_to_form("Tally Sync Log", log_name),
+			frappe.utils.escape_html(log_name),
 		)
 		frappe.sendmail(
 			recipients=recipients,
@@ -133,7 +130,11 @@ def notify_endpoint_recovered(since: str = "", pending_count: int = 0):
 		subject = _("Tally gateway is reachable again — sync resumed")
 		message = (
 			_("<p>ERPNext can reach the Tally gateway again.</p>")
-			+ (_("<p>The outage started at {0}.</p>").format(frappe.utils.escape_html(since)) if since else "")
+			+ (
+				_("<p>The outage started at {0}.</p>").format(frappe.utils.escape_html(since))
+				if since
+				else ""
+			)
 			+ (
 				_("<p>{0} queued document(s) are being pushed now.</p>").format(pending_count)
 				if pending_count

@@ -77,20 +77,37 @@ class TestVouchersOutsideTheCurrentPeriod(IntegrationTestCase):
 		self.addCleanup(circuit.close_circuit)
 		self.addCleanup(frappe.db.rollback)
 		settings = frappe.get_single("Tally Settings")
-		settings.enabled, settings.tally_company, settings.tally_base_url = 1, COMPANY, "http://127.0.0.1:9000"
+		settings.enabled, settings.tally_company, settings.tally_base_url = (
+			1,
+			COMPANY,
+			"http://127.0.0.1:9000",
+		)
 		settings.request_timeout_sec = 15
 		settings.save(ignore_permissions=True)
 
 	def push(self, name, remote_id, date=OLD_DATE):
 		xml = X.build_payment_voucher_xml(
-			company=COMPANY, date=date, party_ledger="POC Test Party", cash_ledger="Cash", amount=100,
-			narration=f"{name} [{remote_id}]", remote_id=remote_id,
+			company=COMPANY,
+			date=date,
+			party_ledger="POC Test Party",
+			cash_ledger="Cash",
+			amount=100,
+			narration=f"{name} [{remote_id}]",
+			remote_id=remote_id,
 		)
-		doc = frappe.get_doc({
-			"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "reference_name": name,
-			"direction": "ERPNext to Tally", "status": "Pending", "attempts": 0, "remote_id": remote_id,
-			"payload": frappe.as_json({"payment_entry": name, "date": date}), "request_xml": xml,
-		})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Payment Entry",
+				"reference_name": name,
+				"direction": "ERPNext to Tally",
+				"status": "Pending",
+				"attempts": 0,
+				"remote_id": remote_id,
+				"payload": frappe.as_json({"payment_entry": name, "date": date}),
+				"request_xml": xml,
+			}
+		)
 		doc.insert(ignore_permissions=True, ignore_links=True)
 		return doc, process_sync_log(doc.name)
 
@@ -114,9 +131,15 @@ class TestVouchersOutsideTheCurrentPeriod(IntegrationTestCase):
 		doc, _ = self.push("ACC-PAY-OLD-3", "ERPNEXT-POC-OLD-3")
 		masterid = frappe.db.get_value("Tally Sync Log", doc.name, "tally_masterid")
 		queue_cancel_push(
-			reference_doctype="Payment Entry", reference_name="ACC-PAY-OLD-3",
-			cancel_xml=X.build_voucher_cancel_xml(company=COMPANY, master_id=masterid, remote_id="ERPNEXT-POC-OLD-3"),
-			payload={"operation": "cancel", "payment_entry": "ACC-PAY-OLD-3"},  # a cancel payload carries no date
+			reference_doctype="Payment Entry",
+			reference_name="ACC-PAY-OLD-3",
+			cancel_xml=X.build_voucher_cancel_xml(
+				company=COMPANY, master_id=masterid, remote_id="ERPNEXT-POC-OLD-3"
+			),
+			payload={
+				"operation": "cancel",
+				"payment_entry": "ACC-PAY-OLD-3",
+			},  # a cancel payload carries no date
 		)
 		result = process_sync_log(doc.name, force=True)
 		self.assertTrue(result.ok, result.error)

@@ -94,7 +94,9 @@ def assert_gst_ledgers(rows: list[tuple[str, str, str]], tally_company: str) -> 
 		if not tax:
 			continue
 		values = frappe.db.get_value(
-			"Tally Ledger", {"tally_company": tally_company, "ledger_name": ledger}, ["tax_type", "gst_duty_head"]
+			"Tally Ledger",
+			{"tally_company": tally_company, "ledger_name": ledger},
+			["tax_type", "gst_duty_head"],
 		)
 		chain = ledger_group_chain(tally_company, ledger)
 		if not values or not values[0] or chain is None:
@@ -112,7 +114,9 @@ def assert_gst_ledgers(rows: list[tuple[str, str, str]], tally_company: str) -> 
 			)
 		head = values[1] or ""
 		# Cess: no cess ledger on POC yet, so its exact GSTDUTYHEAD text is not known (verified on TallyPrime).
-		matches = "cess" in head.casefold() if tax.startswith("cess") else head == GST_DUTY_HEADS.get(tax, head)
+		matches = (
+			"cess" in head.casefold() if tax.startswith("cess") else head == GST_DUTY_HEADS.get(tax, head)
+		)
 		if not matches:
 			raise MappingError(
 				_("{0} is {1}, but its Tally ledger '{2}' has GST duty head '{3}'.").format(
@@ -256,7 +260,9 @@ def resolve_tax_lines(doc, taxes, tally_company: str) -> list[list[tuple[str, fl
 		if any(ledger is None for ledger, _amount in plan):
 			needs_default.add(("Account", tax.account_head))
 		plans.append((tax, plan))
-	defaults = resolve_mapped_ledgers(sorted(needs_default), tally_company=tally_company) if needs_default else {}
+	defaults = (
+		resolve_mapped_ledgers(sorted(needs_default), tally_company=tally_company) if needs_default else {}
+	)
 	resolved = []
 	for tax, plan in plans:
 		parts: dict[str, float] = {}
@@ -343,10 +349,13 @@ def tally_currency(erp_currency: str, tally_company: str) -> str:
 	("USD"), not "US Dollar". Read from the Tally Currency mirror (Discover Ledgers); refused unless
 	exactly one matches.
 	"""
+
 	def norm(value):
 		return " ".join((value or "").split()).casefold()
 
-	currency = frappe.get_cached_value("Currency", erp_currency, ["currency_name", "symbol"], as_dict=True) or {}
+	currency = (
+		frappe.get_cached_value("Currency", erp_currency, ["currency_name", "symbol"], as_dict=True) or {}
+	)
 	symbol = (currency.get("symbol") or "").strip()
 	rows = frappe.get_all(
 		"Tally Currency",
@@ -355,17 +364,35 @@ def tally_currency(erp_currency: str, tally_company: str) -> str:
 	)
 	codes = {norm(erp_currency), norm(currency.get("currency_name"))} - {""}
 	hits = {r.currency_name for r in rows if symbol and r.currency_name == symbol}
-	hits |= {r.currency_name for r in rows if norm(r.expanded_symbol) in codes or norm(r.mailing_name) in codes}
+	hits |= {
+		r.currency_name for r in rows if norm(r.expanded_symbol) in codes or norm(r.mailing_name) in codes
+	}
 	if len(hits) == 1:
 		return hits.pop()
 	if not hits:
 		raise MappingError(
 			_(
-				"Currency {0} is not among Tally company {1}'s currencies. Create it in Tally with the "
-				"symbol \"{2}\", then run Discover Ledgers in Tally Settings."
+				"Currency {0} is not among Tally company {1}'s currencies. Create it in Tally with the symbol '{2}', then run Discover Ledgers in Tally Settings."
 			).format(erp_currency, tally_company, symbol or erp_currency)
 		)
-	raise MappingError(_("Currency {0} matches several Tally currencies: {1}.").format(erp_currency, sorted(hits)))
+	raise MappingError(
+		_("Currency {0} matches several Tally currencies: {1}.").format(erp_currency, sorted(hits))
+	)
+
+
+def tally_base_currency(erp_company: str, tally_company: str) -> str:
+	"""
+	Tally's name for the company's own currency, which a foreign currency amount is converted into
+	("100.00 $ @ ₹ 90/ $ = ₹ 9000.00"). Found like any other currency; when Tally's currencies do not
+	settle it, ERPNext's symbol for that currency, else "₹" (what every voucher carried before).
+	"""
+	from tally_connector.tally_connector.voucher_model import BASE_CURRENCY
+
+	currency = frappe.get_cached_value("Company", erp_company, "default_currency") or ""
+	try:
+		return tally_currency(currency, tally_company)
+	except MappingError:
+		return (frappe.get_cached_value("Currency", currency, "symbol") or "").strip() or BASE_CURRENCY
 
 
 def load_mirror_ledgers(tally_company: str) -> list[LedgerRecord]:
@@ -386,11 +413,7 @@ def load_mirror_ledgers(tally_company: str) -> list[LedgerRecord]:
 	)
 	records = []
 	for row in rows:
-		aliases = tuple(
-			line.strip()
-			for line in (row.aliases or "").split("\n")
-			if line.strip()
-		)
+		aliases = tuple(line.strip() for line in (row.aliases or "").split("\n") if line.strip())
 		records.append(
 			LedgerRecord(
 				name=row.ledger_name,
@@ -548,7 +571,9 @@ def run_auto_match(*, tally_company: str | None = None, erp_company: str | None 
 		except frappe.ValidationError as exc:
 			# One record that cannot be saved must not abort (and roll back) the whole run.
 			stats["skipped"] += 1
-			frappe.log_error(title="Tally Auto-Match skipped a record", message=f"{erp.doctype} {erp.name}: {exc}")
+			frappe.log_error(
+				title="Tally Auto-Match skipped a record", message=f"{erp.doctype} {erp.name}: {exc}"
+			)
 			continue
 		key = decision.status.lower()
 		if key in stats:
@@ -583,12 +608,18 @@ def suggest_godown_maps(tally_company: str, erp_company: str = "") -> dict:
 	if erp_company:
 		filters["company"] = erp_company
 	abbrs = dict(frappe.get_all("Company", fields=["name", "abbr"], as_list=True))
-	for wh in frappe.get_all("Warehouse", filters=filters, fields=["name", "warehouse_name", "company"], order_by="name"):
+	for wh in frappe.get_all(
+		"Warehouse", filters=filters, fields=["name", "warehouse_name", "company"], order_by="name"
+	):
 		if frappe.db.exists("Tally Godown Map", {"tally_company": tally_company, "warehouse": wh.name}):
 			stats["kept"] += 1
 			continue
 		suffix = f" - {abbrs.get(wh.company) or ''}"
-		bare = wh.name[: -len(suffix)] if abbrs.get(wh.company) and wh.name.endswith(suffix) else (wh.warehouse_name or wh.name)
+		bare = (
+			wh.name[: -len(suffix)]
+			if abbrs.get(wh.company) and wh.name.endswith(suffix)
+			else (wh.warehouse_name or wh.name)
+		)
 		names = godowns.get(_godown_key(bare), [])
 		if len(names) > 1:
 			stats["ambiguous"] += 1
@@ -598,13 +629,20 @@ def suggest_godown_maps(tally_company: str, erp_company: str = "") -> dict:
 			stats["unmatched"].append(wh.name)
 			continue
 		frappe.get_doc(
-			{"doctype": "Tally Godown Map", "warehouse": wh.name, "tally_company": tally_company, "tally_godown_name": names[0]}
+			{
+				"doctype": "Tally Godown Map",
+				"warehouse": wh.name,
+				"tally_company": tally_company,
+				"tally_godown_name": names[0],
+			}
 		).insert(ignore_permissions=True)
 		stats["created"] += 1
 	return stats
 
 
-def _settle_shared_ledgers(pairs: list[tuple[ErpRecord, MatchDecision]], tally_company: str) -> list[tuple[ErpRecord, MatchDecision]]:
+def _settle_shared_ledgers(
+	pairs: list[tuple[ErpRecord, MatchDecision]], tally_company: str
+) -> list[tuple[ErpRecord, MatchDecision]]:
 	"""
 	A Customer or Supplier maps one-to-one to a Tally ledger (inbound payments find the party from it).
 	Two parties often share a GSTIN (branches, an old and a new name), so both match the same ledger.
@@ -637,13 +675,20 @@ def _settle_shared_ledgers(pairs: list[tuple[ErpRecord, MatchDecision]], tally_c
 	settled = list(pairs)
 	for key, indexes in claimants.items():
 		holder = protected.get(key)
-		if len(indexes) == 1 and (not holder or holder == (pairs[indexes[0]][0].doctype, pairs[indexes[0]][0].name)):
+		if len(indexes) == 1 and (
+			not holder or holder == (pairs[indexes[0]][0].doctype, pairs[indexes[0]][0].name)
+		):
 			continue
 		ledger = pairs[indexes[0]][1].tally_ledger_name
 		if holder:
 			winner = next((i for i in indexes if (pairs[i][0].doctype, pairs[i][0].name) == holder), None)
 		else:
-			by_name = [i for i in indexes if normalize_name(pairs[i][0].display_name) == normalize_name(ledger) or normalize_name(pairs[i][0].name) == normalize_name(ledger)]
+			by_name = [
+				i
+				for i in indexes
+				if normalize_name(pairs[i][0].display_name) == normalize_name(ledger)
+				or normalize_name(pairs[i][0].name) == normalize_name(ledger)
+			]
 			winner = by_name[0] if len(by_name) == 1 else None
 		for i in indexes:
 			if i == winner:
@@ -661,7 +706,8 @@ def _settle_shared_ledgers(pairs: list[tuple[ErpRecord, MatchDecision]], tally_c
 				MatchDecision(
 					status=AMBIGUOUS,
 					candidates=(ledger,),
-					reason=why + " Set this record's Tally Ledger Name to its own ledger, or leave it unmapped.",
+					reason=why
+					+ " Set this record's Tally Ledger Name to its own ledger, or leave it unmapped.",
 				),
 			)
 	return settled

@@ -30,8 +30,12 @@ class TestScanFloor(unittest.TestCase):
 	def test_never_before_the_start_of_the_previous_financial_year(self):
 		# The range must not grow with the years the connector runs: Tally reads every voucher of it.
 		self.assertEqual(_scan_floor(self.settings("2023-01-01"), TODAY), getdate("2025-04-01"))
-		self.assertEqual(_scan_floor(self.settings("2023-01-01"), getdate("2027-03-31")), getdate("2025-04-01"))
-		self.assertEqual(_scan_floor(self.settings("2023-01-01"), getdate("2027-04-01")), getdate("2026-04-01"))
+		self.assertEqual(
+			_scan_floor(self.settings("2023-01-01"), getdate("2027-03-31")), getdate("2025-04-01")
+		)
+		self.assertEqual(
+			_scan_floor(self.settings("2023-01-01"), getdate("2027-04-01")), getdate("2026-04-01")
+		)
 
 	def test_first_pull_fixes_the_cut_over_seven_days_back_and_saves_it(self):
 		settings = self.settings(None)

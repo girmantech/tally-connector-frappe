@@ -1,10 +1,10 @@
 # Copyright (c) 2026, GirmanTech and contributors
 # For license information, please see license.txt
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
-
-from unittest.mock import patch
 
 from tally_connector.tally_connector.sync import mapping
 from tally_connector.tally_connector.sync.mapping import apply_decision, make_unique_key
@@ -87,10 +87,7 @@ class IntegrationTestLedgerMap(IntegrationTestCase):
 
 	def test_csv_import_maps_when_ledger_is_in_the_mirror(self):
 		_insert_ledger("Acme Supplies", parent="Creditors - Imports")
-		csv_text = (
-			"erp_doctype,erp_name,tally_ledger_name\n"
-			"Supplier,SUP-CSV,Acme Supplies\n"
-		)
+		csv_text = "erp_doctype,erp_name,tally_ledger_name\nSupplier,SUP-CSV,Acme Supplies\n"
 		stats = import_mapping_csv(csv_text, tally_company=COMPANY)
 		self.assertEqual(stats["mapped"], 1)
 		row = frappe.get_doc(
@@ -167,13 +164,17 @@ class TestPartiesSharingALedger(IntegrationTestCase):
 
 	def row(self, name):
 		return frappe.db.get_value(
-			"Tally Ledger Map", {"tally_company": COMPANY, "erp_doctype": "Supplier", "erp_name": name},
-			["status", "tally_ledger_name", "match_note"], as_dict=True,
+			"Tally Ledger Map",
+			{"tally_company": COMPANY, "erp_doctype": "Supplier", "erp_name": name},
+			["status", "tally_ledger_name", "match_note"],
+			as_dict=True,
 		)
 
 	def test_the_supplier_with_the_ledgers_own_name_keeps_it(self):
 		stats = self.run_match(
-			ErpRecord("Supplier", "Delta Remedies Ltd - (Capules)", "Delta Remedies Ltd - (Capules)", gstin=GSTIN),
+			ErpRecord(
+				"Supplier", "Delta Remedies Ltd - (Capules)", "Delta Remedies Ltd - (Capules)", gstin=GSTIN
+			),
 			ErpRecord("Supplier", "Delta Remedies Limited", "Delta Remedies Limited", gstin=GSTIN),
 		)
 		self.assertEqual((stats["mapped"], stats["ambiguous"], stats["total"]), (1, 1, 2))
@@ -192,7 +193,12 @@ class TestPartiesSharingALedger(IntegrationTestCase):
 		self.assertEqual(self.row("Delta B").status, AMBIGUOUS)
 
 	def test_a_ledger_mapped_by_hand_is_not_taken_over(self):
-		_insert_map(erp_name="Delta Hand", status=MAPPED, tally_ledger_name="Delta Remedies Limited", mapping_source="Manual")
+		_insert_map(
+			erp_name="Delta Hand",
+			status=MAPPED,
+			tally_ledger_name="Delta Remedies Limited",
+			mapping_source="Manual",
+		)
 		stats = self.run_match(
 			ErpRecord("Supplier", "Delta Remedies Limited", "Delta Remedies Limited", gstin=GSTIN),
 		)

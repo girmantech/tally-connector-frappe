@@ -20,8 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from tally_connector.tally_connector.sync import readback
-from tally_connector.tally_connector.sync import routing
+from tally_connector.tally_connector.sync import readback, routing
 from tally_connector.tally_connector.sync.outbox import (
 	DIRECTION_TALLY_TO_ERP,
 	MappingError,
@@ -71,7 +70,9 @@ def poll_tally_payments():
 		routing.for_each(pull)
 
 
-def pull_payments(settings=None, trigger: str = "manual", from_date: str | None = None, side: str = PAY) -> dict:
+def pull_payments(
+	settings=None, trigger: str = "manual", from_date: str | None = None, side: str = PAY
+) -> dict:
 	"""
 	Bring this side's vouchers over from Tally (Driven by Tally's voucher counter AltVchId).
 
@@ -101,7 +102,10 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 	lock_key = f"tally_pull_payments:{frappe.local.site}" + ("" if side == PAY else f":{side}")
 	lock = frappe.cache().lock(lock_key, timeout=900)
 	if not lock.acquire(blocking=False):
-		return {"ok": False, "message": _("A {0} pull is already running. Try again in a minute.").format(config.noun)}
+		return {
+			"ok": False,
+			"message": _("A {0} pull is already running. Try again in a minute.").format(config.noun),
+		}
 
 	try:
 		client = TallyClient.from_settings(settings)
@@ -128,14 +132,20 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 		if mode == IDLE and not recheck:
 			message = _("No change in Tally since the last pull.")
 			_save_cursor(tally_company, side, result=message)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 			return {"ok": True, "mode": mode, "message": message, "created": 0, "skipped": 0, "failed": 0}
 
-		state = frappe._dict(counts={"created": 0, "skipped": 0, "failed": 0}, out_of_window=0, deleted=0, rechecked=0, more=0)
+		state = frappe._dict(
+			counts={"created": 0, "skipped": 0, "failed": 0}, out_of_window=0, deleted=0, rechecked=0, more=0
+		)
 		if mode in (FULL, RESET):
 			error = _read_window(client, settings, tally_company, start, today, side, state)
 		else:
-			error = _read_changes(client, settings, tally_company, start, today, last, side, state) if mode == CHANGES else ""
+			error = (
+				_read_changes(client, settings, tally_company, start, today, last, side, state)
+				if mode == CHANGES
+				else ""
+			)
 			if not error and recheck:
 				error = _recheck(client, settings, tally_company, start, today, side, state)
 		if error:
@@ -144,13 +154,24 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 		message = _summary(config, RECHECK if recheck and mode == IDLE else mode, start, today, state)
 		covered = getdate(start) <= floor
 		_save_cursor(
-			tally_company, side, result=message,
+			tally_company,
+			side,
+			result=message,
 			# A re-check cut short is not marked done, so the next poll finishes it; the counter can move.
 			counter=counter if covered else None,
-			recheck_on=now_datetime() if covered and (mode in (FULL, RESET) or recheck) and not state.more else None,
+			recheck_on=now_datetime()
+			if covered and (mode in (FULL, RESET) or recheck) and not state.more
+			else None,
 		)
-		frappe.db.commit()
-		return {"ok": True, "mode": RECHECK if recheck and mode == IDLE else mode, "message": message, "out_of_window": state.out_of_window, "deleted": state.deleted, **state.counts}
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
+		return {
+			"ok": True,
+			"mode": RECHECK if recheck and mode == IDLE else mode,
+			"message": message,
+			"out_of_window": state.out_of_window,
+			"deleted": state.deleted,
+			**state.counts,
+		}
 	finally:
 		try:
 			lock.release()
@@ -158,9 +179,17 @@ def pull_payments(settings=None, trigger: str = "manual", from_date: str | None 
 			pass
 
 
-FULL, RESET, IDLE, CHANGES, RECHECK = "Full read", "Counter went back", "No change", "Changes", "Daily re-check"
+FULL, RESET, IDLE, CHANGES, RECHECK = (
+	"Full read",
+	"Counter went back",
+	"No change",
+	"Changes",
+	"Daily re-check",
+)
 RECHECK_HOURS = 24
-CHANGES_SLICE_DAYS = 92  # Tally reads every voucher of a slice whatever the filter; this only keeps replies small
+CHANGES_SLICE_DAYS = (
+	92  # Tally reads every voucher of a slice whatever the filter; this only keeps replies small
+)
 RECHECK_FETCH_LIMIT = 200  # vouchers fetched in full by one re-check; the rest wait for the next poll
 FETCH_CHUNK = 40
 
@@ -172,13 +201,15 @@ def _company_counter(client, tally_company: str) -> tuple[int, str]:
 	return company_counter(client, tally_company)
 
 
-def _pull_failed(error: str, config, manual: bool, tally_company: str, side: str, counts: dict | None = None) -> dict:
+def _pull_failed(
+	error: str, config, manual: bool, tally_company: str, side: str, counts: dict | None = None
+) -> dict:
 	"""Leave the counter alone: what was read is kept, and reading it again is harmless."""
 	if manual:
 		frappe.throw(_("Could not read {0} from Tally: {1}").format(config.noun, error))
 	frappe.log_error(title=f"Tally Connector: {config.noun} pull rejected", message=error)
 	_save_cursor(tally_company, side, result=_("Failed: {0}").format(error)[:1000])
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	return {"ok": False, "message": error, **(counts or {"created": 0, "skipped": 0, "failed": 0})}
 
 
@@ -188,13 +219,20 @@ def _read_reply(client, xml: str, slice_start, slice_end) -> tuple[str, str]:
 	raw = result.raw or ""
 	unreadable, repairs = inspect_response(raw) if result.ok else ("", [])
 	if not result.ok or "<LINEERROR>" in raw.upper() or unreadable:
-		error = result.error or (unreadable and _("Tally sent an unusable reply: {0}").format(unreadable)) or raw[:500] or _("unknown error")
+		error = (
+			result.error
+			or (unreadable and _("Tally sent an unusable reply: {0}").format(unreadable))
+			or raw[:500]
+			or _("unknown error")
+		)
 		return raw, _("{0} (slice {1} to {2})").format(error, slice_start, slice_end)
 	_report_repairs(repairs, slice_start, slice_end)
 	return raw, ""
 
 
-def _process_reply(raw: str, settings, side: str, slice_start, slice_end, state, seen_guids: set | None = None) -> None:
+def _process_reply(
+	raw: str, settings, side: str, slice_start, slice_end, state, seen_guids: set | None = None
+) -> None:
 	for voucher in parse_vouchers(raw):
 		if not _in_slice(voucher, slice_start, slice_end):
 			# Tally is asked for a date range with a filter, and some builds have ignored the
@@ -215,8 +253,11 @@ def _read_window(client, settings, tally_company: str, start, end, side: str, st
 	for slice_start, slice_end in _slices(start, end):
 		raw, error = _read_reply(
 			client,
-			build_payment_vouchers_export_xml(tally_company, str(slice_start), str(slice_end), voucher_class=config.voucher_class),
-			slice_start, slice_end,
+			build_payment_vouchers_export_xml(
+				tally_company, str(slice_start), str(slice_end), voucher_class=config.voucher_class
+			),
+			slice_start,
+			slice_end,
 		)
 		if error:
 			return error
@@ -234,9 +275,14 @@ def _read_changes(client, settings, tally_company: str, start, end, after: int, 
 		raw, error = _read_reply(
 			client,
 			build_payment_vouchers_export_xml(
-				tally_company, str(slice_start), str(slice_end), voucher_class=config.voucher_class, after_alter_id=after
+				tally_company,
+				str(slice_start),
+				str(slice_end),
+				voucher_class=config.voucher_class,
+				after_alter_id=after,
 			),
-			slice_start, slice_end,
+			slice_start,
+			slice_end,
 		)
 		if error:
 			return error
@@ -256,9 +302,14 @@ def _recheck(client, settings, tally_company: str, start, end, side: str, state)
 		raw, error = _read_reply(
 			client,
 			build_payment_vouchers_export_xml(
-				tally_company, str(slice_start), str(slice_end), voucher_class=config.voucher_class, ids_only=True
+				tally_company,
+				str(slice_start),
+				str(slice_end),
+				voucher_class=config.voucher_class,
+				ids_only=True,
 			),
-			slice_start, slice_end,
+			slice_start,
+			slice_end,
 		)
 		if error:
 			return error
@@ -285,15 +336,22 @@ def _recheck(client, settings, tally_company: str, start, end, side: str, state)
 			raw, error = _read_reply(
 				client,
 				build_payment_vouchers_export_xml(
-					tally_company, day, day, voucher_class=config.voucher_class, master_ids=master_ids[i : i + FETCH_CHUNK]
+					tally_company,
+					day,
+					day,
+					voucher_class=config.voucher_class,
+					master_ids=master_ids[i : i + FETCH_CHUNK],
 				),
-				day, day,
+				day,
+				day,
 			)
 			if error:
 				return error
 			_process_reply(raw, settings, side, day, day, state)
 
-	state.deleted += _flag_deleted_vouchers(client, tally_company, start, end, {v.guid for v in ids}, side=side)
+	state.deleted += _flag_deleted_vouchers(
+		client, tally_company, start, end, {v.guid for v in ids}, side=side
+	)
 	return ""
 
 
@@ -319,7 +377,9 @@ def _summary(config, mode: str, start, end, state) -> str:
 	if state.more:
 		message += " " + _("{0} more to fetch on the next pull.").format(state.more)
 	if state.out_of_window:
-		message += " " + _("{0} voucher(s) outside the requested dates were ignored.").format(state.out_of_window)
+		message += " " + _("{0} voucher(s) outside the requested dates were ignored.").format(
+			state.out_of_window
+		)
 	if state.deleted:
 		message += " " + _("{0} imported voucher(s) no longer exist in Tally.").format(state.deleted)
 	return message
@@ -334,9 +394,13 @@ def _report_repairs(repairs: list[str], slice_start, slice_end) -> None:
 	"""
 	if not repairs:
 		return
-	message = _("Slice {0} to {1}: Tally's reply needed repair. Vouchers after a damaged spot may be missing.").format(
-		slice_start, slice_end
-	) + "\n" + "\n".join(repairs)
+	message = (
+		_(
+			"Slice {0} to {1}: Tally's reply needed repair. Vouchers after a damaged spot may be missing."
+		).format(slice_start, slice_end)
+		+ "\n"
+		+ "\n".join(repairs)
+	)
 	key = "tally_xml_repairs:" + hashlib.sha1(" | ".join(repairs).encode()).hexdigest()[:16]
 	if frappe.cache().get_value(key):
 		return
@@ -344,11 +408,15 @@ def _report_repairs(repairs: list[str], slice_start, slice_end) -> None:
 	frappe.log_error(title="Tally Connector: Tally reply needed repair", message=message)
 
 
-def process_payment_voucher(voucher: VoucherRecord, settings, *, raw_response: str = "", side: str = PAY) -> str:
+def process_payment_voucher(
+	voucher: VoucherRecord, settings, *, raw_response: str = "", side: str = PAY
+) -> str:
 	"""Import one Tally Payment (or Receipt) voucher. Returns "created", "skipped" or "failed"."""
 	log_name = _find_inbound_log(voucher.guid)
 	log_status, log_alter = (
-		frappe.db.get_value("Tally Sync Log", log_name, ["status", "tally_alter_id"]) if log_name else ("", "")
+		frappe.db.get_value("Tally Sync Log", log_name, ["status", "tally_alter_id"])
+		if log_name
+		else ("", "")
 	)
 	if log_status == "Synced":
 		# Imported already. It is never imported twice, but Tally may have changed it since.
@@ -384,7 +452,7 @@ def process_payment_voucher(voucher: VoucherRecord, settings, *, raw_response: s
 		pe = build_payment_entry(voucher, settings) if side == PAY else build_receipt_entry(voucher, settings)
 		pe.insert(ignore_permissions=True)
 		pe.submit()
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	except Exception as exc:
 		frappe.db.rollback()
 		error = str(exc) or type(exc).__name__
@@ -395,7 +463,9 @@ def process_payment_voucher(voucher: VoucherRecord, settings, *, raw_response: s
 		if _is_repeat_failure(voucher, error):
 			return "failed"
 		if not isinstance(exc, frappe.ValidationError):
-			frappe.log_error(title=f"Tally Connector: import of Tally {SIDES[side].voucher_class.lower()} {voucher.guid} crashed")
+			frappe.log_error(
+				title=f"Tally Connector: import of Tally {SIDES[side].voucher_class.lower()} {voucher.guid} crashed"
+			)
 		# raw_response is the whole poll's XML (may cover several vouchers) -- kept here
 		# purely so a Failed row can be inspected without re-running the pull with logging on.
 		_write_inbound_log(voucher, "Failed", error=error, raw_response=raw_response, side=side)
@@ -435,10 +505,14 @@ def build_payment_entry(voucher: VoucherRecord, settings):
 	invoices = {}
 	for _bill, pi_name in bill_invoices:
 		if pi_name not in invoices:
-			invoices[pi_name] = frappe.db.get_value("Purchase Invoice", pi_name, ["outstanding_amount", "credit_to"])
+			invoices[pi_name] = frappe.db.get_value(
+				"Purchase Invoice", pi_name, ["outstanding_amount", "credit_to"]
+			)
 	payable_accounts = {credit_to for _outstanding, credit_to in invoices.values()}
 	if len(payable_accounts) != 1:
-		raise MappingError(_("The bills belong to different payable accounts: {0}.").format(sorted(payable_accounts)))
+		raise MappingError(
+			_("The bills belong to different payable accounts: {0}.").format(sorted(payable_accounts))
+		)
 	payable = next(iter(payable_accounts))
 
 	# Foreign currency: a payable or bank account in a currency takes the line's amount in it,
@@ -446,8 +520,16 @@ def build_payment_entry(voucher: VoucherRecord, settings):
 	company_currency = frappe.get_cached_value("Company", company, "default_currency")
 	payable_currency = frappe.get_cached_value("Account", payable, "account_currency") or company_currency
 	bank_currency = frappe.get_cached_value("Account", bank_account, "account_currency") or company_currency
-	received_amount, target_rate = _amount_in(party_entry, payable_currency, company_currency, tally_company, _("Payable account {0}").format(payable))
-	paid_amount, source_rate = _amount_in(bank_entry, bank_currency, company_currency, tally_company, _("Bank account {0}").format(bank_account))
+	received_amount, target_rate = _amount_in(
+		party_entry,
+		payable_currency,
+		company_currency,
+		tally_company,
+		_("Payable account {0}").format(payable),
+	)
+	paid_amount, source_rate = _amount_in(
+		bank_entry, bank_currency, company_currency, tally_company, _("Bank account {0}").format(bank_account)
+	)
 
 	allocations: dict[str, float] = {}
 	for bill, pi_name in bill_invoices:
@@ -457,9 +539,9 @@ def build_payment_entry(voucher: VoucherRecord, settings):
 		outstanding = invoices[pi_name][0]
 		if flt(allocated, 2) - flt(outstanding, 2) > AMOUNT_TOLERANCE:
 			raise MappingError(
-				_("Purchase Invoice {0} has only {1} outstanding but the Tally payment allocates {2}.").format(
-					pi_name, flt(outstanding, 2), flt(allocated, 2)
-				)
+				_(
+					"Purchase Invoice {0} has only {1} outstanding but the Tally payment allocates {2}."
+				).format(pi_name, flt(outstanding, 2), flt(allocated, 2))
 			)
 
 	reference = voucher.voucher_number or voucher.guid
@@ -502,7 +584,9 @@ def build_payment_entry(voucher: VoucherRecord, settings):
 	return pe
 
 
-def _amount_in(entry: VoucherLedgerEntry, account_currency: str, company_currency: str, tally_company: str, what: str) -> tuple[float, float]:
+def _amount_in(
+	entry: VoucherLedgerEntry, account_currency: str, company_currency: str, tally_company: str, what: str
+) -> tuple[float, float]:
 	"""
 	(amount in the account's currency, rupees per unit) of a voucher line. An account in the company's
 	currency takes the rupees; one in a foreign currency takes the line's amount in it, which must be
@@ -515,7 +599,9 @@ def _amount_in(entry: VoucherLedgerEntry, account_currency: str, company_currenc
 		return rupees, 1.0
 	if not entry.currency or tally_currency(account_currency, tally_company) != entry.currency:
 		raise MappingError(
-			_("{0} is in {1}, but the Tally line is in {2}.").format(what, account_currency, entry.currency or company_currency)
+			_("{0} is in {1}, but the Tally line is in {2}.").format(
+				what, account_currency, entry.currency or company_currency
+			)
 		)
 	foreign = abs(flt(entry.foreign_amount, 2))
 	if not foreign:
@@ -558,7 +644,9 @@ def resolve_supplier(ledger: str, tally_company: str) -> str:
 
 	names = set(get_mapped_erp_names("Supplier", ledger, tally_company))
 	names |= set(frappe.get_all("Supplier", filters={"tally_ledger_name": ledger}, pluck="name"))
-	for row in frappe.get_all("Supplier", filters={"supplier_name": ledger}, fields=["name", "tally_ledger_name"]):
+	for row in frappe.get_all(
+		"Supplier", filters={"supplier_name": ledger}, fields=["name", "tally_ledger_name"]
+	):
 		if not (row.tally_ledger_name or "").strip():
 			names.add(row.name)
 	if len(names) == 1:
@@ -575,15 +663,20 @@ def resolve_bank_account(ledger: str, tally_company: str, company: str) -> str:
 	names = [
 		name
 		for name in get_mapped_erp_names("Account", ledger, tally_company)
-		if frappe.db.get_value("Account", name, ["company", "account_type"]) in ((company, "Bank"), (company, "Cash"))
+		if frappe.db.get_value("Account", name, ["company", "account_type"])
+		in ((company, "Bank"), (company, "Cash"))
 	]
 	if len(names) == 1:
 		return names[0]
 	if not names:
 		raise MappingError(
-			_("Map Tally ledger '{0}' to a Bank/Cash Account of {1} in Tally Ledger Map.").format(ledger, company)
+			_("Map Tally ledger '{0}' to a Bank/Cash Account of {1} in Tally Ledger Map.").format(
+				ledger, company
+			)
 		)
-	raise MappingError(_("Tally ledger '{0}' is mapped to several Bank/Cash Accounts: {1}.").format(ledger, names))
+	raise MappingError(
+		_("Tally ledger '{0}' is mapped to several Bank/Cash Accounts: {1}.").format(ledger, names)
+	)
 
 
 def find_purchase_invoice(supplier: str, company: str, bill_ref: str) -> str:
@@ -596,7 +689,9 @@ def find_purchase_invoice(supplier: str, company: str, bill_ref: str) -> str:
 		rows = [
 			r
 			for r in frappe.get_all(
-				"Purchase Invoice", filters={**base, "name": bill_ref}, fields=["name", "outstanding_amount", "bill_no"]
+				"Purchase Invoice",
+				filters={**base, "name": bill_ref},
+				fields=["name", "outstanding_amount", "bill_no"],
 			)
 			if not (r.bill_no or "").strip()
 		]
@@ -608,7 +703,9 @@ def find_purchase_invoice(supplier: str, company: str, bill_ref: str) -> str:
 		return rows[0].name
 	if not rows:
 		raise MappingError(
-			_("No submitted Purchase Invoice of {0} with Supplier Invoice No / name '{1}'.").format(supplier, bill_ref)
+			_("No submitted Purchase Invoice of {0} with Supplier Invoice No / name '{1}'.").format(
+				supplier, bill_ref
+			)
 		)
 	raise MappingError(
 		_("Bill '{0}' matches several open Purchase Invoices of {1}: {2}.").format(
@@ -669,7 +766,9 @@ def resolve_customer(ledger: str, tally_company: str) -> str:
 
 	names = set(get_mapped_erp_names("Customer", ledger, tally_company))
 	names |= set(frappe.get_all("Customer", filters={"tally_ledger_name": ledger}, pluck="name"))
-	for row in frappe.get_all("Customer", filters={"customer_name": ledger}, fields=["name", "tally_ledger_name"]):
+	for row in frappe.get_all(
+		"Customer", filters={"customer_name": ledger}, fields=["name", "tally_ledger_name"]
+	):
 		if not (row.tally_ledger_name or "").strip():
 			names.add(row.name)
 	if len(names) == 1:
@@ -682,7 +781,9 @@ def resolve_customer(ledger: str, tally_company: str) -> str:
 def find_sales_invoice(customer: str, company: str, bill_ref: str) -> str:
 	"""The bill a Sales Invoice goes to Tally with is its own name (sales_invoice.py)."""
 	name = frappe.db.get_value(
-		"Sales Invoice", {"name": bill_ref, "customer": customer, "company": company, "docstatus": 1, "is_return": 0}, "name"
+		"Sales Invoice",
+		{"name": bill_ref, "customer": customer, "company": company, "docstatus": 1, "is_return": 0},
+		"name",
 	)
 	if not name:
 		raise MappingError(_("No submitted Sales Invoice {0} of {1}.").format(bill_ref, customer))
@@ -693,11 +794,17 @@ def _deduction_account(ledger: str, tally_company: str, company: str) -> str:
 	"""A TDS or bank charges line → the ERPNext Account mapped to its Tally ledger."""
 	from tally_connector.tally_connector.sync.mapping import get_mapped_erp_names
 
-	names = [n for n in get_mapped_erp_names("Account", ledger, tally_company) if frappe.db.get_value("Account", n, "company") == company]
+	names = [
+		n
+		for n in get_mapped_erp_names("Account", ledger, tally_company)
+		if frappe.db.get_value("Account", n, "company") == company
+	]
 	if len(names) == 1:
 		return names[0]
 	if not names:
-		raise MappingError(_("Map Tally ledger '{0}' to an Account of {1} in Tally Ledger Map.").format(ledger, company))
+		raise MappingError(
+			_("Map Tally ledger '{0}' to an Account of {1} in Tally Ledger Map.").format(ledger, company)
+		)
 	raise MappingError(_("Tally ledger '{0}' is mapped to several Accounts: {1}.").format(ledger, names))
 
 
@@ -718,15 +825,17 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 	debits = [e for e in voucher.entries if e.amount > 0]
 	if len(credits) != 1 or not debits:
 		raise MappingError(
-			_("Only receipts from one customer are imported. This voucher has {0} credit and {1} debit ledger(s).").format(
-				len(credits), len(debits)
-			)
+			_(
+				"Only receipts from one customer are imported. This voucher has {0} credit and {1} debit ledger(s)."
+			).format(len(credits), len(debits))
 		)
 	party_entry = credits[0]
 	named = (voucher.party_ledger or "").strip()
 	if named and named != (party_entry.ledger or "").strip():
 		raise MappingError(
-			_("Tally names '{0}' as the party of this voucher, but the credited ledger is '{1}'.").format(named, party_entry.ledger)
+			_("Tally names '{0}' as the party of this voucher, but the credited ledger is '{1}'.").format(
+				named, party_entry.ledger
+			)
 		)
 	customer = resolve_customer(party_entry.ledger, tally_company)
 
@@ -738,11 +847,15 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 			deductions.append(entry)
 			continue
 		if bank:
-			raise MappingError(_("Receipt has more than one bank/cash line ({0}, {1}).").format(bank[0].ledger, entry.ledger))
+			raise MappingError(
+				_("Receipt has more than one bank/cash line ({0}, {1}).").format(bank[0].ledger, entry.ledger)
+			)
 		bank = (entry, account)
 	if not bank:
 		raise MappingError(
-			_("No line of this receipt is a mapped Bank/Cash Account of {0}: {1}.").format(company, ", ".join(e.ledger for e in debits))
+			_("No line of this receipt is a mapped Bank/Cash Account of {0}: {1}.").format(
+				company, ", ".join(e.ledger for e in debits)
+			)
 		)
 	bank_entry, bank_account = bank
 
@@ -750,14 +863,26 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 	if party_rupees <= 0:
 		raise MappingError(_("Receipt amount must be greater than zero."))
 	if abs(party_rupees - flt(bank_entry.amount + sum(e.amount for e in deductions), 2)) > AMOUNT_TOLERANCE:
-		raise MappingError(_("Bank and deduction lines do not add up to the receipt amount {0}.").format(party_rupees))
+		raise MappingError(
+			_("Bank and deduction lines do not add up to the receipt amount {0}.").format(party_rupees)
+		)
 
 	receivable = _receivable_account(customer, company)
-	receivable_currency = frappe.get_cached_value("Account", receivable, "account_currency") or company_currency
+	receivable_currency = (
+		frappe.get_cached_value("Account", receivable, "account_currency") or company_currency
+	)
 	bank_currency = frappe.get_cached_value("Account", bank_account, "account_currency") or company_currency
 
-	party_amount, source_rate = _amount_in(party_entry, receivable_currency, company_currency, tally_company, _("Receivable account {0}").format(receivable))
-	received_amount, target_rate = _amount_in(bank_entry, bank_currency, company_currency, tally_company, _("Bank account {0}").format(bank_account))
+	party_amount, source_rate = _amount_in(
+		party_entry,
+		receivable_currency,
+		company_currency,
+		tally_company,
+		_("Receivable account {0}").format(receivable),
+	)
+	received_amount, target_rate = _amount_in(
+		bank_entry, bank_currency, company_currency, tally_company, _("Bank account {0}").format(bank_account)
+	)
 	if deductions and receivable_currency != company_currency:
 		raise MappingError(_("Deductions on a foreign currency receipt are not imported yet."))
 	# ERPNext's paid_amount on a Receive is what reaches the bank; deductions come on top of it, and
@@ -767,9 +892,17 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 	paid_amount = flt(party_amount - deducted, 2)
 
 	allocations: dict[str, float] = {}
-	unknown = sorted({b.bill_type or "?" for b in party_entry.bills if b.bill_type not in ("Agst Ref", *UNALLOCATED_BILL_TYPES)})
+	unknown = sorted(
+		{
+			b.bill_type or "?"
+			for b in party_entry.bills
+			if b.bill_type not in ("Agst Ref", *UNALLOCATED_BILL_TYPES)
+		}
+	)
 	if unknown:
-		raise MappingError(_("Receipt has {0} allocations, which are not imported.").format(", ".join(unknown)))
+		raise MappingError(
+			_("Receipt has {0} allocations, which are not imported.").format(", ".join(unknown))
+		)
 	for bill in party_entry.bills:
 		if bill.bill_type != "Agst Ref":
 			continue
@@ -777,9 +910,13 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 		amount = bill.foreign_amount if receivable_currency != company_currency else bill.amount
 		allocations[si_name] = flt(allocations.get(si_name, 0.0) + amount, 2)
 	for si_name, allocated in allocations.items():
-		outstanding, debit_to = frappe.db.get_value("Sales Invoice", si_name, ["outstanding_amount", "debit_to"])
+		outstanding, debit_to = frappe.db.get_value(
+			"Sales Invoice", si_name, ["outstanding_amount", "debit_to"]
+		)
 		if debit_to != receivable:
-			raise MappingError(_("Sales Invoice {0} is booked to {1}, not to {2}.").format(si_name, debit_to, receivable))
+			raise MappingError(
+				_("Sales Invoice {0} is booked to {1}, not to {2}.").format(si_name, debit_to, receivable)
+			)
 		if flt(allocated, 2) - flt(outstanding, 2) > AMOUNT_TOLERANCE:
 			raise MappingError(
 				_("Sales Invoice {0} has only {1} outstanding but the Tally receipt allocates {2}.").format(
@@ -825,10 +962,17 @@ def build_receipt_entry(voucher: VoucherRecord, settings):
 		for entry in deductions:
 			pe.append(
 				"deductions",
-				{"account": _deduction_account(entry.ledger, tally_company, company), "cost_center": cost_center, "amount": flt(entry.amount, 2)},
+				{
+					"account": _deduction_account(entry.ledger, tally_company, company),
+					"cost_center": cost_center,
+					"amount": flt(entry.amount, 2),
+				},
 			)
 	for si_name, allocated in allocations.items():
-		pe.append("references", {"reference_doctype": "Sales Invoice", "reference_name": si_name, "allocated_amount": allocated})
+		pe.append(
+			"references",
+			{"reference_doctype": "Sales Invoice", "reference_name": si_name, "allocated_amount": allocated},
+		)
 	return pe
 
 
@@ -855,7 +999,9 @@ def retry_inbound_log(log_name: str) -> dict:
 	side = payload.get("side") or PAY
 	settings = get_settings()
 	tally_company = (settings.tally_company or "").strip()
-	lock = frappe.cache().lock(f"tally_pull_payments:{frappe.local.site}" + ("" if side == PAY else f":{side}"), timeout=300)
+	lock = frappe.cache().lock(
+		f"tally_pull_payments:{frappe.local.site}" + ("" if side == PAY else f":{side}"), timeout=300
+	)
 	if not lock.acquire(blocking=False):
 		return {"ok": False, "status": log.status, "message": _("A pull is running. Try again in a minute.")}
 	try:
@@ -865,9 +1011,14 @@ def retry_inbound_log(log_name: str) -> dict:
 			raw, error = _read_reply(
 				client,
 				build_payment_vouchers_export_xml(
-					tally_company, voucher_date, voucher_date, voucher_class=SIDES[side].voucher_class, master_ids=[master_id]
+					tally_company,
+					voucher_date,
+					voucher_date,
+					voucher_class=SIDES[side].voucher_class,
+					master_ids=[master_id],
 				),
-				voucher_date, voucher_date,
+				voucher_date,
+				voucher_date,
 			)
 		if error:
 			return {"ok": False, "status": log.status, "message": error}
@@ -876,7 +1027,13 @@ def retry_inbound_log(log_name: str) -> dict:
 		state = frappe._dict(counts={"created": 0, "skipped": 0, "failed": 0}, out_of_window=0)
 		_process_reply(raw, settings, side, voucher_date, voucher_date, state)
 		if not sum(state.counts.values()):
-			return {"ok": False, "status": log.status, "message": _("Tally has no voucher with MASTERID {0} on {1} any more.").format(master_id, voucher_date)}
+			return {
+				"ok": False,
+				"status": log.status,
+				"message": _("Tally has no voucher with MASTERID {0} on {1} any more.").format(
+					master_id, voucher_date
+				),
+			}
 	finally:
 		try:
 			lock.release()
@@ -940,18 +1097,20 @@ def _note_change_after_import(log_name: str, voucher: VoucherRecord) -> None:
 	else:
 		if current and not stored_alter:
 			frappe.db.set_value("Tally Sync Log", log_name, "tally_alter_id", current, update_modified=False)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		return
 
 	frappe.db.set_value("Tally Sync Log", log_name, {"tally_change": new_change, "tally_alter_id": current})
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	from tally_connector.tally_connector.sync.notify import notify_tally_change
 
 	notify_tally_change(log_name, new_change)
 
 
-def _flag_deleted_vouchers(client, tally_company: str, start, end, seen_guids: set[str], side: str = PAY) -> int:
+def _flag_deleted_vouchers(
+	client, tally_company: str, start, end, seen_guids: set[str], side: str = PAY
+) -> int:
 	"""
 	Flag imported vouchers that were deleted in Tally (A3.4). Returns how many were flagged.
 
@@ -995,7 +1154,7 @@ def _flag_deleted_vouchers(client, tally_company: str, start, end, seen_guids: s
 		if looked.state == readback.FOUND and looked.shape.guid == row.tally_guid:
 			continue
 		frappe.db.set_value("Tally Sync Log", row.name, "tally_change", TALLY_DELETED)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 		from tally_connector.tally_connector.sync.notify import notify_tally_change
 
 		notify_tally_change(row.name, TALLY_DELETED)
@@ -1021,7 +1180,13 @@ def _is_repeat_failure(voucher: VoucherRecord, error: str) -> bool:
 
 
 def _write_inbound_log(
-	voucher: VoucherRecord, status: str, *, pe_name: str = "", error: str = "", raw_response: str = "", side: str = PAY
+	voucher: VoucherRecord,
+	status: str,
+	*,
+	pe_name: str = "",
+	error: str = "",
+	raw_response: str = "",
+	side: str = PAY,
 ):
 	name = _find_inbound_log(voucher.guid)
 	log = frappe.get_doc("Tally Sync Log", name) if name else frappe.new_doc("Tally Sync Log")
@@ -1057,7 +1222,7 @@ def _write_inbound_log(
 		)
 	log.flags.ignore_links = True
 	log.save(ignore_permissions=True) if name else log.insert(ignore_permissions=True)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	# Polls retry Failed vouchers every few minutes; only alert when the reason is new.
 	if status == "Failed" and log.error_message != previous_error:
@@ -1121,7 +1286,12 @@ def _cursor(tally_company: str, side: str) -> dict:
 	name = _cursor_name(tally_company, side)
 	if not name:
 		return {}
-	return frappe.db.get_value("Tally Pull Cursor", name, ["last_alter_id", "last_recheck_on", "last_pulled_on"], as_dict=True) or {}
+	return (
+		frappe.db.get_value(
+			"Tally Pull Cursor", name, ["last_alter_id", "last_recheck_on", "last_pulled_on"], as_dict=True
+		)
+		or {}
+	)
 
 
 def _recheck_due(cursor: dict) -> bool:
@@ -1129,7 +1299,9 @@ def _recheck_due(cursor: dict) -> bool:
 	return not done or (now_datetime() - get_datetime(done)).total_seconds() >= RECHECK_HOURS * 3600
 
 
-def _save_cursor(tally_company: str, side: str, *, result: str = "", counter: int | None = None, recheck_on=None) -> None:
+def _save_cursor(
+	tally_company: str, side: str, *, result: str = "", counter: int | None = None, recheck_on=None
+) -> None:
 	values = {"last_pulled_on": now_datetime(), "last_result": result}
 	if counter is not None:
 		values["last_alter_id"] = counter

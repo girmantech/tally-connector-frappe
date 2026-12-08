@@ -57,7 +57,10 @@ console.log(JSON.stringify({ ...rest, calls: calls.map(({ callback, ...c }) => c
 class TestTallyFormScripts(unittest.TestCase):
 	def run_form(self, script, **form):
 		out = subprocess.run(
-			["node", "-e", HARNESS, "--", JS, script, json.dumps(form)], capture_output=True, text=True, check=True
+			["node", "-e", HARNESS, "--", JS, script, json.dumps(form)],
+			capture_output=True,
+			text=True,
+			check=True,
 		)
 		return json.loads(out.stdout)
 
@@ -68,14 +71,18 @@ class TestTallyFormScripts(unittest.TestCase):
 			("item_group.js", "Item Group", "sync_item_group", False),
 			("uom.js", "UOM", "sync_uom", False),
 		):
-			r = self.run_form(script, doctype=doctype, doc={"docstatus": 1 if submitted else 0}, click=["Sync to Tally"])
+			r = self.run_form(
+				script, doctype=doctype, doc={"docstatus": 1 if submitted else 0}, click=["Sync to Tally"]
+			)
 			self.assertEqual(r["calls"][0]["method"], API + method)
 			self.assertEqual(r["calls"][0]["args"], {"name": "DOC-1"})
 			self.assertTrue(r["calls"][0]["freeze"])
 
 	def test_a_payment_entry_comes_from_tally_so_it_has_no_push_button(self):
 		# Status and log only.
-		r = self.run_form("payment_entry.js", doctype="Payment Entry", doc={"docstatus": 1, "tally_sync_status": "Synced"})
+		r = self.run_form(
+			"payment_entry.js", doctype="Payment Entry", doc={"docstatus": 1, "tally_sync_status": "Synced"}
+		)
 		self.assertNotIn("Sync to Tally", r["buttons"])
 		self.assertNotIn("Sync to Tally (already synced)", r["buttons"])
 		self.assertIn("View Sync Log", r["buttons"])
@@ -88,7 +95,9 @@ class TestTallyFormScripts(unittest.TestCase):
 			self.assertEqual(r["calls"][0]["freeze_message"], "Queueing Tally ledger sync...")
 
 	def test_a_draft_invoice_cannot_sync_but_shows_its_state(self):
-		r = self.run_form("purchase_invoice.js", doctype="Purchase Invoice", doc={"tally_sync_status": "Failed"})
+		r = self.run_form(
+			"purchase_invoice.js", doctype="Purchase Invoice", doc={"tally_sync_status": "Failed"}
+		)
 		self.assertEqual(r["buttons"], {"View Sync Log": "Tally"})
 		self.assertEqual(r["indicators"], [["Tally: Failed", "red"]])
 
@@ -121,13 +130,18 @@ class TestTallyFormScripts(unittest.TestCase):
 		self.assertEqual(r["buttons"], {"Sync to Tally": "Tally"})
 
 	def test_view_log_filters_to_this_document(self):
-		r = self.run_form("item.js", doctype="Item", doc={"tally_sync_status": "Synced"}, click=["View Sync Log"])
+		r = self.run_form(
+			"item.js", doctype="Item", doc={"tally_sync_status": "Synced"}, click=["View Sync Log"]
+		)
 		self.assertEqual(
-			r["routes"], [["List", "Tally Sync Log", {"reference_doctype": "Item", "reference_name": "DOC-1"}]]
+			r["routes"],
+			[["List", "Tally Sync Log", {"reference_doctype": "Item", "reference_name": "DOC-1"}]],
 		)
 
 	def test_the_reply_reloads_and_alerts(self):
-		r = self.run_form("item.js", doctype="Item", click=["Sync to Tally"], reply={"ok": False, "message": "No"})
+		r = self.run_form(
+			"item.js", doctype="Item", click=["Sync to Tally"], reply={"ok": False, "message": "No"}
+		)
 		self.assertEqual(r["reloaded"], 1)
 		self.assertEqual(r["alerts"], [{"message": "No", "indicator": "red"}])
 
@@ -135,13 +149,22 @@ class TestTallyFormScripts(unittest.TestCase):
 class TestHooks(unittest.TestCase):
 	def test_the_helper_loads_before_each_form_script(self):
 		for doctype, script in (
-			("Purchase Invoice", "purchase_invoice"), ("Payment Entry", "payment_entry"), ("Customer", "party"),
-			("Supplier", "party"), ("UOM", "uom"), ("Item Group", "item_group"), ("Item", "item"),
+			("Purchase Invoice", "purchase_invoice"),
+			("Payment Entry", "payment_entry"),
+			("Customer", "party"),
+			("Supplier", "party"),
+			("UOM", "uom"),
+			("Item Group", "item_group"),
+			("Item", "item"),
 		):
 			# Other apps' scripts may follow (a client added receipt_dimensions.js to Purchase Invoice).
-			self.assertEqual(hooks.doctype_js[doctype][:2], ["public/js/tally_form.js", f"public/js/{script}.js"])
+			self.assertEqual(
+				hooks.doctype_js[doctype][:2], ["public/js/tally_form.js", f"public/js/{script}.js"]
+			)
 
 	def test_the_shared_scripts_exist(self):
-		self.assertEqual(hooks.doctype_js["Sales Invoice"], ["public/js/tally_form.js", "public/js/tally_sales_invoice.js"])
+		self.assertEqual(
+			hooks.doctype_js["Sales Invoice"], ["public/js/tally_form.js", "public/js/tally_sales_invoice.js"]
+		)
 		for path in ("tally_form", "party", "uom"):
 			self.assertTrue(os.path.exists(os.path.join(JS, path + ".js")))

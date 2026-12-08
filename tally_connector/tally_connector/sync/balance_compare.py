@@ -5,8 +5,8 @@
 Tally vs ERPNext balances: read only, on both sides.
 
 Each party's balance on a date in Tally (its ledger's closing balance) against ERPNext (GL Entry), and each
-open bill in Tally against ERPNext's open documents (Payment Ledger Entry). Parties are paired through Tally
-Ledger Map; several ERPNext parties sharing one Tally ledger are added up. Bills are paired by name:
+open bill in Tally against ERPNext's open documents (Payment Ledger Entry). Parties are paired with ledgers the
+way the connector finds them (ledger_parties); several ERPNext parties sharing one Tally ledger are added up. Bills are paired by name:
 the bill name the connector sends (the invoice's name, or a Purchase Invoice's supplier bill number) and, for a
 payment imported from Tally, the bill names that payment carried. Amounts are in the company's currency, debit
 positive: a customer who owes us is positive, a supplier we owe is negative.
@@ -62,7 +62,9 @@ class BillRow:
 	erp_party: str = ""
 	erp_balance: float = 0.0
 	status: str = ""
-	paired_by: str = ""  # BY_NAME, or BY_DATE_AMOUNT when the names differ (a document not posted by the connector)
+	paired_by: str = (
+		""  # BY_NAME, or BY_DATE_AMOUNT when the names differ (a document not posted by the connector)
+	)
 
 	@property
 	def difference(self) -> float:
@@ -97,7 +99,9 @@ def tally_company_for(erp_company: str) -> str:
 def _export(client, xml: str, what: str) -> str:
 	result = client.post_xml(xml)
 	if not result.ok:
-		raise TallyUnavailable(_("Could not read {0} from Tally: {1}").format(what, result.error or _("no answer")))
+		raise TallyUnavailable(
+			_("Could not read {0} from Tally: {1}").format(what, result.error or _("no answer"))
+		)
 	fatal, _notes = inspect_response(result.raw or "")
 	if fatal:
 		raise TallyUnavailable(_("Could not read {0} from Tally: {1}").format(what, fatal))
@@ -105,7 +109,9 @@ def _export(client, xml: str, what: str) -> str:
 
 
 def tally_party_balances(client, tally_company: str, party_type: str, as_on) -> dict[str, object]:
-	raw = _export(client, build_party_balances_xml(tally_company, PARTY_GROUPS[party_type], as_on), _("party balances"))
+	raw = _export(
+		client, build_party_balances_xml(tally_company, PARTY_GROUPS[party_type], as_on), _("party balances")
+	)
 	return {rec.name: rec for rec in parse_party_balances(raw)}
 
 
@@ -116,16 +122,64 @@ def tally_open_bills(client, tally_company: str, as_on) -> list:
 # ---------------------------------------------------------------- ERPNext side
 
 
-def ledger_parties(tally_company: str, party_type: str) -> dict[str, list[str]]:
-	"""Tally ledger -> the ERPNext parties mapped to it."""
-	out: dict[str, list[str]] = defaultdict(list)
+PARTY_NAME_FIELDS = {"Customer": "customer_name", "Supplier": "supplier_name"}
+
+
+def ledger_parties(tally_company: str, party_type: str, tally_ledgers=()) -> dict[str, list[str]]:
+	"""
+	Tally ledger -> the ERPNext parties on it, each party once, found the way the connector finds them when it
+	posts or pulls: its Tally Ledger Map row, else its Tally Ledger Name, else the ledger it was linked to when it
+	was first synced, else a ledger of its own name that Tally holds. ``tally_ledgers`` are the names Tally gave;
+	a party is filed under Tally's own spelling of its ledger (case and spacing aside, as Tally reads names).
+	"""
+	spelling = {_key(name): name for name in tally_ledgers}
+
+	def in_tally(name: str) -> str:
+		name = (name or "").strip()
+		return spelling.get(_key(name), name)
+
+	party_ledger: dict[str, str] = {}
 	for row in frappe.get_all(
 		"Tally Ledger Map",
 		filters={"tally_company": tally_company, "erp_doctype": party_type, "status": "Mapped"},
 		fields=["erp_name", "tally_ledger_name"],
 	):
 		if (row.tally_ledger_name or "").strip():
-			out[row.tally_ledger_name.strip()].append(row.erp_name)
+			party_ledger.setdefault(row.erp_name, in_tally(row.tally_ledger_name))
+
+	name_field = PARTY_NAME_FIELDS[party_type]
+	has_override = frappe.get_meta(party_type).has_field("tally_ledger_name")
+	parties = frappe.get_all(
+		party_type, fields=["name", name_field, *(["tally_ledger_name"] if has_override else [])]
+	)
+	for party in parties:
+		if party.name not in party_ledger and has_override and (party.tally_ledger_name or "").strip():
+			party_ledger[party.name] = in_tally(party.tally_ledger_name)
+
+	from tally_connector.tally_connector.sync.master_links import link_of
+
+	for log in frappe.get_all(
+		"Tally Sync Log",
+		filters={
+			"tally_company": tally_company,
+			"reference_doctype": party_type,
+			"direction": "ERPNext to Tally",
+			"status": "Synced",
+		},
+		fields=["reference_name", "payload"],
+	):
+		linked = (link_of(log).get("tally_name") or "").strip()
+		if linked and log.reference_name not in party_ledger:
+			party_ledger[log.reference_name] = in_tally(linked)
+
+	for party in parties:
+		own = (party.get(name_field) or party.name or "").strip()
+		if party.name not in party_ledger and _key(own) in spelling:
+			party_ledger[party.name] = spelling[_key(own)]
+
+	out: dict[str, list[str]] = defaultdict(list)
+	for party, ledger in party_ledger.items():
+		out[ledger].append(party)
 	return out
 
 
@@ -161,11 +215,16 @@ def erp_open_documents(erp_company: str, party_type: str, as_on) -> list[dict]:
 		as_dict=True,
 	)
 	invoices = {}
-	for doctype, fields in (("Purchase Invoice", ["name", "bill_no", "bill_date", "posting_date"]), ("Sales Invoice", ["name", "posting_date"])):
+	for doctype, fields in (
+		("Purchase Invoice", ["name", "bill_no", "bill_date", "posting_date"]),
+		("Sales Invoice", ["name", "posting_date"]),
+	):
 		names = [r.voucher_no for r in rows if r.voucher_type == doctype]
 		for doc in frappe.get_all(doctype, filters={"name": ["in", names]}, fields=fields) if names else []:
 			invoices[(doctype, doc.name)] = doc
-	supplier_bills = {name: doc.get("bill_no") for (doctype, name), doc in invoices.items() if doctype == "Purchase Invoice"}
+	supplier_bills = {
+		name: doc.get("bill_no") for (doctype, name), doc in invoices.items() if doctype == "Purchase Invoice"
+	}
 	payment_bills = _imported_payment_bills([r.voucher_no for r in rows if r.voucher_type == "Payment Entry"])
 	for row in rows:
 		keys = [row.voucher_no]
@@ -187,7 +246,11 @@ def _imported_payment_bills(payment_entries: list[str]) -> dict[str, list[str]]:
 	out: dict[str, list[str]] = {}
 	for log in frappe.get_all(
 		"Tally Sync Log",
-		filters={"direction": "Tally to ERPNext", "reference_doctype": "Payment Entry", "reference_name": ["in", payment_entries]},
+		filters={
+			"direction": "Tally to ERPNext",
+			"reference_doctype": "Payment Entry",
+			"reference_name": ["in", payment_entries],
+		},
 		fields=["reference_name", "payload"],
 	):
 		payload = frappe.parse_json(log.payload or "{}") or {}
@@ -209,12 +272,21 @@ def _status(tally: float, erp: float, tolerance: float) -> str:
 	return MATCH if abs(flt(tally - erp, PRECISION)) <= tolerance else DIFFERENT
 
 
-def compare_parties(party_type: str, tally: dict, erp: dict, ledger_map: dict[str, list[str]], tolerance: float) -> list[PartyRow]:
+def compare_parties(
+	party_type: str, tally: dict, erp: dict, ledger_map: dict[str, list[str]], tolerance: float
+) -> list[PartyRow]:
 	rows: list[PartyRow] = []
 	mapped = {party for parties in ledger_map.values() for party in parties}
 	for ledger, rec in sorted(tally.items()):
 		parties = ledger_map.get(ledger, [])
-		row = PartyRow(party_type, ledger, sorted(parties), flt(rec.balance, PRECISION), currency=rec.currency, tally_foreign=flt(rec.foreign, PRECISION))
+		row = PartyRow(
+			party_type,
+			ledger,
+			sorted(parties),
+			flt(rec.balance, PRECISION),
+			currency=rec.currency,
+			tally_foreign=flt(rec.foreign, PRECISION),
+		)
 		for party in parties:
 			base, foreign, currency = erp.get(party, (0.0, 0.0, ""))
 			row.erp_balance += base
@@ -233,17 +305,45 @@ def compare_parties(party_type: str, tally: dict, erp: dict, ledger_map: dict[st
 		if ledger in tally:
 			continue
 		balance = flt(sum(erp.get(p, (0.0, 0.0, ""))[0] for p in parties), PRECISION)
-		rows.append(PartyRow(party_type, ledger, sorted(parties), 0.0, balance, status=DIFFERENT if abs(balance) > tolerance else MATCH,
-			note=_("Tally has no ledger of this name under {0}.").format(PARTY_GROUPS[party_type])))
+		rows.append(
+			PartyRow(
+				party_type,
+				ledger,
+				sorted(parties),
+				0.0,
+				balance,
+				status=DIFFERENT if abs(balance) > tolerance else MATCH,
+				note=_("Tally has no ledger of this name under {0}.").format(PARTY_GROUPS[party_type]),
+			)
+		)
 	for party, (balance, foreign, currency) in sorted(erp.items()):
 		if party in mapped or abs(balance) <= tolerance:
 			continue
-		rows.append(PartyRow(party_type, "", [party], 0.0, balance, currency, 0.0, foreign, ONLY_ERPNEXT,
-			_("Not mapped to a Tally ledger.")))
+		rows.append(
+			PartyRow(
+				party_type,
+				"",
+				[party],
+				0.0,
+				balance,
+				currency,
+				0.0,
+				foreign,
+				ONLY_ERPNEXT,
+				_("Not mapped to a Tally ledger."),
+			)
+		)
 	return rows
 
 
-def compare_bills(party_type: str, bills: list, documents: list[dict], ledger_map: dict[str, list[str]], tolerance: float, ledger: str = "") -> list[BillRow]:
+def compare_bills(
+	party_type: str,
+	bills: list,
+	documents: list[dict],
+	ledger_map: dict[str, list[str]],
+	tolerance: float,
+	ledger: str = "",
+) -> list[BillRow]:
 	party_ledger = {party: name for name, parties in ledger_map.items() for party in parties}
 	by_ledger: dict[str, list[dict]] = defaultdict(list)
 	for doc in documents:
@@ -262,15 +362,32 @@ def compare_bills(party_type: str, bills: list, documents: list[dict], ledger_ma
 		if doc is None and bill.bill_date:
 			# Names differ (an invoice entered in Tally, or migrated): pair only when exactly one open document
 			# of this party has the bill's date and amount.
-			same = [d for d in free if bill.bill_date in d.get("dates", ()) and abs(flt(d.balance - bill.balance, PRECISION)) <= tolerance]
+			same = [
+				d
+				for d in free
+				if bill.bill_date in d.get("dates", ())
+				and abs(flt(d.balance - bill.balance, PRECISION)) <= tolerance
+			]
 			if len(same) == 1:
 				doc, paired_by = same[0], BY_DATE_AMOUNT
-		row = BillRow(party_type, bill.ledger, bill.name, bill.bill_date, flt(bill.balance, PRECISION), paired_by=paired_by)
+		row = BillRow(
+			party_type,
+			bill.ledger,
+			bill.name,
+			bill.bill_date,
+			flt(bill.balance, PRECISION),
+			paired_by=paired_by,
+		)
 		if doc is None:
 			row.status = ONLY_TALLY
 		else:
 			used.add((doc.voucher_type, doc.voucher_no))
-			row.erp_voucher_type, row.erp_voucher, row.erp_party, row.erp_balance = doc.voucher_type, doc.voucher_no, doc.party, doc.balance
+			row.erp_voucher_type, row.erp_voucher, row.erp_party, row.erp_balance = (
+				doc.voucher_type,
+				doc.voucher_no,
+				doc.party,
+				doc.balance,
+			)
 			row.status = _status(row.tally_balance, row.erp_balance, tolerance)
 		rows.append(row)
 	for name, docs in sorted(by_ledger.items()):
@@ -279,7 +396,20 @@ def compare_bills(party_type: str, bills: list, documents: list[dict], ledger_ma
 		for doc in docs:
 			if (doc.voucher_type, doc.voucher_no) in used or abs(doc.balance) <= tolerance:
 				continue
-			rows.append(BillRow(party_type, name, "", "", 0.0, doc.voucher_type, doc.voucher_no, doc.party, doc.balance, ONLY_ERPNEXT))
+			rows.append(
+				BillRow(
+					party_type,
+					name,
+					"",
+					"",
+					0.0,
+					doc.voucher_type,
+					doc.voucher_no,
+					doc.party,
+					doc.balance,
+					ONLY_ERPNEXT,
+				)
+			)
 	return rows
 
 
@@ -290,7 +420,14 @@ def _key(name: str) -> str:
 # ---------------------------------------------------------------- entry point
 
 
-def compare(erp_company: str, as_on, party_types: list[str], view: str = "Party", tolerance: float = 1.0, ledger: str = "") -> list:
+def compare(
+	erp_company: str,
+	as_on,
+	party_types: list[str],
+	view: str = "Party",
+	tolerance: float = 1.0,
+	ledger: str = "",
+) -> list:
 	"""Rows for the report. Only Export requests are sent to Tally."""
 	tally_company = tally_company_for(erp_company)
 	client = TallyClient.from_settings(get_settings())
@@ -302,11 +439,28 @@ def compare(erp_company: str, as_on, party_types: list[str], view: str = "Party"
 	bills = tally_open_bills(client, tally_company, as_on) if view == "Bill" else None
 	rows: list = []
 	for party_type in party_types:
-		ledger_map = ledger_parties(tally_company, party_type)
 		if view == "Bill":
+			# A ledger with no open bill is not in the bills; discovery's copy of Tally's ledgers still names it.
+			known = {bill.ledger for bill in bills} | set(
+				frappe.get_all(
+					"Tally Ledger",
+					filters={"tally_company": tally_company, "is_present": 1},
+					pluck="ledger_name",
+				)
+			)
+			ledger_map = ledger_parties(tally_company, party_type, known)
 			documents = erp_open_documents(erp_company, party_type, as_on)
 			rows.extend(compare_bills(party_type, bills, documents, ledger_map, tolerance, ledger))
 		else:
 			tally = tally_party_balances(client, tally_company, party_type, as_on)
-			rows.extend(compare_parties(party_type, tally, erp_party_balances(erp_company, party_type, as_on), ledger_map, tolerance))
+			ledger_map = ledger_parties(tally_company, party_type, tally)
+			rows.extend(
+				compare_parties(
+					party_type,
+					tally,
+					erp_party_balances(erp_company, party_type, as_on),
+					ledger_map,
+					tolerance,
+				)
+			)
 	return rows

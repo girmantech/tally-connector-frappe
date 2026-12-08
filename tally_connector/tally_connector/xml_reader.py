@@ -444,7 +444,11 @@ def parse_vouchers(xml: str) -> list[VoucherRecord]:
 			base, foreign, currency = parse_tally_amount(_direct_text(child, "AMOUNT"))
 			entries.append(
 				VoucherLedgerEntry(
-					ledger=ledger, amount=-base, bills=bills, currency=currency, foreign_amount=-foreign if currency else 0.0
+					ledger=ledger,
+					amount=-base,
+					bills=bills,
+					currency=currency,
+					foreign_amount=-foreign if currency else 0.0,
 				)
 			)
 		records.append(

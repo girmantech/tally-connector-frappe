@@ -66,7 +66,9 @@ class IntegrationTestMasterTransactionSequencing(IntegrationTestCase):
 
 		master_log_name = find_log("Supplier", self.supplier.name)
 		pe_log_name = find_log("Payment Entry", pe.name)
-		self.assertTrue(master_log_name, "Submitting a PE for an unsynced Supplier must auto-queue the master")
+		self.assertTrue(
+			master_log_name, "Submitting a PE for an unsynced Supplier must auto-queue the master"
+		)
 		self.assertTrue(pe_log_name)
 
 		master_log = frappe.get_doc("Tally Sync Log", master_log_name)

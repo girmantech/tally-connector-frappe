@@ -159,7 +159,9 @@ class TestResponseParsing(unittest.TestCase):
 		self.assertEqual(result.guid, "13")
 
 	def test_case_insensitive_tag_lookup(self):
-		self.assertEqual(extract_tag("<a><CurrentCompany>Acme</CurrentCompany></a>", "CURRENTCOMPANY"), "Acme")
+		self.assertEqual(
+			extract_tag("<a><CurrentCompany>Acme</CurrentCompany></a>", "CURRENTCOMPANY"), "Acme"
+		)
 
 	def test_empty_response_is_permanent_failure(self):
 		result = parse_tally_response("")

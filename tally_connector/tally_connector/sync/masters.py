@@ -167,7 +167,7 @@ def sync_party_ledger(doctype: str, name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields(doctype, name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued {0} ledger for Tally sync. Sync Log {1} is Pending.").format(doctype, log_name)
@@ -255,11 +255,7 @@ def build_party_payload(doc, settings, *, existing_log=None) -> dict | None:
 		prev = _stored_payload(existing_log)
 		prev_ledger_name = (prev.get("ledger_name") or "").strip()
 		prev_gstin = (prev.get("gstin") or "").strip()
-		if (
-			existing_log.status == "Synced"
-			and prev_ledger_name == ledger_name
-			and prev_gstin == gstin
-		):
+		if existing_log.status == "Synced" and prev_ledger_name == ledger_name and prev_gstin == gstin:
 			return None
 		# Tally requires PARENT on Alter. Reuse the group from the last successful
 		# push so a later Settings change cannot silently reparent this ledger.

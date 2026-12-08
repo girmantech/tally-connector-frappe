@@ -20,11 +20,14 @@ Live-verified on POC Test Company: Purchase vouchers (13 real ones) and a Paymen
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
-from tally_connector.tally_connector.xml_builder import _tally_date_or_empty, build_voucher_by_masterid_export_xml
+from tally_connector.tally_connector.xml_builder import (
+	_tally_date_or_empty,
+	build_voucher_by_masterid_export_xml,
+)
 from tally_connector.tally_connector.xml_reader import (
 	_direct_text,
 	_find_all,
@@ -113,17 +116,24 @@ def _add_batches(totals: dict[tuple[str, str, str], Decimal], stock_line) -> Non
 
 def _compare_batches(sent: dict, found: dict) -> list[str]:
 	"""Names ignoring case: Tally stores 'lot-d' under an existing 'LOT-D' (verified on TallyPrime)."""
-	fold = lambda totals: {tuple(part.casefold() for part in key): (key, amount) for key, amount in totals.items()}
+
+	def fold(totals):
+		return {tuple(part.casefold() for part in key): (key, amount) for key, amount in totals.items()}
+
+	def label(names):
+		return f"'{names[0]}' batch '{names[1]}' in '{names[2]}'"
+
 	sent_by, found_by = fold(sent), fold(found)
 	diffs = []
 	for key in sorted(set(sent_by) | set(found_by)):
-		label = lambda names: f"'{names[0]}' batch '{names[1]}' in '{names[2]}'"
 		if key not in found_by:
 			diffs.append(f"stock {label(sent_by[key][0])}: sent {sent_by[key][1]}, missing in Tally")
 		elif key not in sent_by:
 			diffs.append(f"stock {label(found_by[key][0])}: not sent, Tally has {found_by[key][1]}")
 		elif sent_by[key][1] != found_by[key][1]:
-			diffs.append(f"stock {label(sent_by[key][0])}: sent {sent_by[key][1]}, Tally has {found_by[key][1]}")
+			diffs.append(
+				f"stock {label(sent_by[key][0])}: sent {sent_by[key][1]}, Tally has {found_by[key][1]}"
+			)
 	return diffs
 
 
@@ -143,7 +153,9 @@ def shape_from_request(request_xml: str) -> VoucherShape | None:
 	for child in voucher:
 		name = _localname(child).upper()
 		if name in LEDGER_LIST_TAGS:
-			_add(shape.ledger_totals, _direct_text(child, "LEDGERNAME"), _amount(_direct_text(child, "AMOUNT")))
+			_add(
+				shape.ledger_totals, _direct_text(child, "LEDGERNAME"), _amount(_direct_text(child, "AMOUNT"))
+			)
 		elif name in INVENTORY_LIST_TAGS:
 			shape.stock_lines += 1
 			_add_batches(shape.batch_totals, child)
@@ -170,7 +182,8 @@ def shape_from_export(export_xml: str, master_id: str = "") -> VoucherShape | No
 	vouchers = [
 		el
 		for el in _find_all(root, "VOUCHER")
-		if _direct_text(el, "MASTERID") and (not master_id or _direct_text(el, "MASTERID").strip() == str(master_id).strip())
+		if _direct_text(el, "MASTERID")
+		and (not master_id or _direct_text(el, "MASTERID").strip() == str(master_id).strip())
 	]
 	if not vouchers:
 		return None
@@ -190,7 +203,9 @@ def shape_from_export(export_xml: str, master_id: str = "") -> VoucherShape | No
 		# included). LEDGERENTRIES.LIST is a second view of the party leg: counting it would
 		# double the party.
 		if name == "ALLLEDGERENTRIES.LIST":
-			_add(shape.ledger_totals, _direct_text(child, "LEDGERNAME"), _amount(_direct_text(child, "AMOUNT")))
+			_add(
+				shape.ledger_totals, _direct_text(child, "LEDGERNAME"), _amount(_direct_text(child, "AMOUNT"))
+			)
 		elif name in INVENTORY_LIST_TAGS and _direct_text(child, "STOCKITEMNAME").strip():
 			# Tally exports an empty <ALLINVENTORYENTRIES.LIST> on a voucher with no stock (live,
 			# a Payment): only a line with an item counts.

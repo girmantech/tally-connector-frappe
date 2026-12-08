@@ -34,7 +34,12 @@ class TestMastersOnDemand(IntegrationTestCase):
 		disable_connector()
 		self.addCleanup(disable_connector)
 		self.addCleanup(frappe.db.rollback)
-		configure_settings(sync_rules=[{"document": d, "direction": "ERPNext to Tally", "enabled": 1} for d in ("Supplier", "Customer", "Item", "Item Group", "UOM", "Purchase Invoice")])
+		configure_settings(
+			sync_rules=[
+				{"document": d, "direction": "ERPNext to Tally", "enabled": 1}
+				for d in ("Supplier", "Customer", "Item", "Item Group", "UOM", "Purchase Invoice")
+			]
+		)
 
 	def supplier(self):
 		return create_supplier(supplier_name=frappe.generate_hash(length=10), without_supplier_group=True)
@@ -51,7 +56,9 @@ class TestMastersOnDemand(IntegrationTestCase):
 
 	def test_a_voucher_that_needs_it_sends_it(self):
 		s = self.supplier()
-		waiting = queue_dependency("Supplier", s.name, lambda n, trigger: sync_party_ledger("Supplier", n, trigger=trigger))
+		waiting = queue_dependency(
+			"Supplier", s.name, lambda n, trigger: sync_party_ledger("Supplier", n, trigger=trigger)
+		)
 		self.assertTrue(waiting)
 		self.assertEqual(self.status("Supplier", s.name), "Pending")
 
@@ -74,7 +81,11 @@ class TestMastersOnDemand(IntegrationTestCase):
 	def test_a_failed_master_is_tried_again_on_save_after_a_fix(self):
 		s = self.supplier()
 		log = sync_party_ledger("Supplier", s.name, trigger="auto")["log_name"]
-		frappe.db.set_value("Tally Sync Log", log, {"status": "Failed", "error_message": "GSTIN is already on Tally ledger 'X'"})
+		frappe.db.set_value(
+			"Tally Sync Log",
+			log,
+			{"status": "Failed", "error_message": "GSTIN is already on Tally ledger 'X'"},
+		)
 		s.reload()
 		s.tally_ledger_name = "X"
 		s.save(ignore_permissions=True)
@@ -88,11 +99,15 @@ class TestMastersOnDemand(IntegrationTestCase):
 		s.supplier_details = "edited"
 		s.save(ignore_permissions=True)
 		self.assertEqual(self.status("Supplier", s.name), "Skipped", "a save leaves it")
-		queue_dependency("Supplier", s.name, lambda n, trigger: sync_party_ledger("Supplier", n, trigger=trigger))
+		queue_dependency(
+			"Supplier", s.name, lambda n, trigger: sync_party_ledger("Supplier", n, trigger=trigger)
+		)
 		self.assertEqual(self.status("Supplier", s.name), "Pending", "a voucher needing it sends it")
 
 	def test_stock_masters_follow_the_same_rule(self):
-		uom = frappe.get_doc({"doctype": "UOM", "uom_name": f"U-{frappe.generate_hash(length=6)}"}).insert(ignore_permissions=True)
+		uom = frappe.get_doc({"doctype": "UOM", "uom_name": f"U-{frappe.generate_hash(length=6)}"}).insert(
+			ignore_permissions=True
+		)
 		self.assertIsNone(self.status("UOM", uom.name))
 		for trigger in ("insert", "update"):
 			self.assertTrue(SM.sync_uom(uom.name, trigger=trigger).get("skipped"))
@@ -106,20 +121,47 @@ class TestOldRefusalsBecomeSkipped(IntegrationTestCase):
 		self.addCleanup(frappe.db.rollback)
 
 	def log(self, doctype, status, error, direction="ERPNext to Tally"):
-		doc = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": doctype, "reference_name": f"R-{frappe.generate_hash(length=6)}",
-			"direction": direction, "status": status, "error_message": error, "payload": "{}"})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": doctype,
+				"reference_name": f"R-{frappe.generate_hash(length=6)}",
+				"direction": direction,
+				"status": status,
+				"error_message": error,
+				"payload": "{}",
+			}
+		)
 		doc.flags.ignore_links = True
 		return doc.insert(ignore_permissions=True).name
 
 	def test_only_the_go_live_refusals_change(self):
 		from tally_connector.patches.v1_0 import skip_old_master_refusals
 
-		date_rule = self.log("Supplier", "Failed", "Ledger 'X' is not in Tally company 'C'. It was in ERPNext before 2026-11-07, so it most likely came from Tally under another name and is not created again.")
-		never = self.log("Item", "Failed", "Stock Item 'I' is not in Tally company 'C', and Tally Settings does not let the connector create masters.")
-		gstin = self.log("Supplier", "Failed", "Not created in Tally: GSTIN 27AAA is already on Tally ledger 'Y'.")
-		inbound = self.log("Payment Entry", "Failed", "most likely came from Tally under another name", direction="Tally to ERPNext")
+		date_rule = self.log(
+			"Supplier",
+			"Failed",
+			"Ledger 'X' is not in Tally company 'C'. It was in ERPNext before 2026-11-07, so it most likely came from Tally under another name and is not created again.",
+		)
+		never = self.log(
+			"Item",
+			"Failed",
+			"Stock Item 'I' is not in Tally company 'C', and Tally Settings does not let the connector create masters.",
+		)
+		gstin = self.log(
+			"Supplier", "Failed", "Not created in Tally: GSTIN 27AAA is already on Tally ledger 'Y'."
+		)
+		inbound = self.log(
+			"Payment Entry",
+			"Failed",
+			"most likely came from Tally under another name",
+			direction="Tally to ERPNext",
+		)
 		skip_old_master_refusals.execute()
-		get = lambda n: frappe.db.get_value("Tally Sync Log", n, ["status", "last_result"])
+
+		def get(n):
+			return frappe.db.get_value("Tally Sync Log", n, ["status", "last_result"])
+
 		self.assertEqual(get(date_rule)[0], "Skipped")
 		self.assertIn("was Failed", get(date_rule)[1])
 		self.assertEqual(get(never)[0], "Skipped")

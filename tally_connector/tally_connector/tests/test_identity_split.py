@@ -90,7 +90,9 @@ class TestSplitPatch(IntegrationTestCase):
 		self.tag = frappe.generate_hash(length=6)
 
 	def values(self, log):
-		return tuple(v or "" for v in frappe.db.get_value("Tally Sync Log", log.name, ["tally_masterid", "tally_guid"]))
+		return tuple(
+			v or "" for v in frappe.db.get_value("Tally Sync Log", log.name, ["tally_masterid", "tally_guid"])
+		)
 
 	def test_voucher_rows_get_a_copy_and_keep_their_old_value(self):
 		pi = new_log("Purchase Invoice", f"PI-{self.tag}", status="Synced", guid="65")
@@ -99,12 +101,16 @@ class TestSplitPatch(IntegrationTestCase):
 		split_tally_masterid.execute()
 		self.assertEqual(self.values(pi), ("65", "65"))
 		self.assertEqual(self.values(pe), ("41", "41"))
-		self.assertEqual(self.values(failed), ("12", "12"), "a failed row that had been created before still has an id")
+		self.assertEqual(
+			self.values(failed), ("12", "12"), "a failed row that had been created before still has an id"
+		)
 
 	def test_masters_and_inbound_rows_are_not_touched(self):
 		guid = "8c0cbe9b-dc2d-4701-b81e-37e4b98a899d-0000002a"
 		supplier = new_log("Supplier", f"S-{self.tag}", status="Synced", guid=guid)
-		inbound = new_log("Payment Entry", f"IN-{self.tag}", direction="Tally to ERPNext", status="Synced", guid=guid)
+		inbound = new_log(
+			"Payment Entry", f"IN-{self.tag}", direction="Tally to ERPNext", status="Synced", guid=guid
+		)
 		split_tally_masterid.execute()
 		self.assertEqual(self.values(supplier), ("", guid))
 		self.assertEqual(self.values(inbound), ("", guid))

@@ -102,7 +102,11 @@ class TestShapes(unittest.TestCase):
 		self.assertEqual(sent.party, "Abc Supplier")
 		self.assertEqual(
 			sent.ledger_totals,
-			{"Abc Supplier": Decimal("118.00"), "SPIKE Purchase": Decimal("-100.00"), "Input IGST": Decimal("-18.00")},
+			{
+				"Abc Supplier": Decimal("118.00"),
+				"SPIKE Purchase": Decimal("-100.00"),
+				"Input IGST": Decimal("-18.00"),
+			},
 			"stock-line postings count as ledger legs",
 		)
 		self.assertEqual(sent.stock_lines, 1)
@@ -113,10 +117,10 @@ class TestShapes(unittest.TestCase):
 
 	def test_two_stock_lines_to_one_ledger_add_up(self):
 		xml = (
-			'<ENVELOPE><VOUCHER><PARTYLEDGERNAME>P</PARTYLEDGERNAME>'
-			'<LEDGERENTRIES.LIST><LEDGERNAME>P</LEDGERNAME><AMOUNT>30.00</AMOUNT></LEDGERENTRIES.LIST>'
-			'<ALLINVENTORYENTRIES.LIST><ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>Buy</LEDGERNAME><AMOUNT>-10.00</AMOUNT></ACCOUNTINGALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST>'
-			'<ALLINVENTORYENTRIES.LIST><ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>Buy</LEDGERNAME><AMOUNT>-20.00</AMOUNT></ACCOUNTINGALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST>'
+			"<ENVELOPE><VOUCHER><PARTYLEDGERNAME>P</PARTYLEDGERNAME>"
+			"<LEDGERENTRIES.LIST><LEDGERNAME>P</LEDGERNAME><AMOUNT>30.00</AMOUNT></LEDGERENTRIES.LIST>"
+			"<ALLINVENTORYENTRIES.LIST><ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>Buy</LEDGERNAME><AMOUNT>-10.00</AMOUNT></ACCOUNTINGALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST>"
+			"<ALLINVENTORYENTRIES.LIST><ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>Buy</LEDGERNAME><AMOUNT>-20.00</AMOUNT></ACCOUNTINGALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST>"
 			"</VOUCHER></ENVELOPE>"
 		)
 		shape = R.shape_from_request(xml)
@@ -182,7 +186,7 @@ class TestReadBack(unittest.TestCase):
 		self.assertEqual(self.read(ok(envelope(voucher(lines=lines)))).state, R.MISMATCH)
 
 	def test_an_extra_ledger_is_a_mismatch(self):
-		lines = GOOD_LINES + (("Cash", "5.00"),)
+		lines = (*GOOD_LINES, ("Cash", "5.00"))
 		result = self.read(ok(envelope(voucher(lines=lines))))
 		self.assertEqual(result.diffs, ["ledger 'Cash': not sent, Tally has 5.00"])
 
@@ -193,7 +197,9 @@ class TestReadBack(unittest.TestCase):
 	def test_another_voucher_type_is_a_mismatch(self):
 		sent = R.VoucherShape(party="A", voucher_type="SPIKE Purchase")
 		found = R.VoucherShape(party="A", voucher_type="Purchase")
-		self.assertEqual(R.compare(sent, found), ["voucher type: sent 'SPIKE Purchase', Tally has 'Purchase'"])
+		self.assertEqual(
+			R.compare(sent, found), ["voucher type: sent 'SPIKE Purchase', Tally has 'Purchase'"]
+		)
 		self.assertEqual(R.compare(sent, R.VoucherShape(party="A", voucher_type="SPIKE Purchase")), [])
 
 	def test_an_export_without_a_type_is_not_a_difference(self):

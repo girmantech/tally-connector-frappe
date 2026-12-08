@@ -41,7 +41,14 @@ class AlterTally:
 	def add(self, guid, date, cls="Payment"):
 		self.counter += 1
 		self._mid += 1
-		self.vouchers[guid] = dict(guid=guid, masterid=str(self._mid), alter=self.counter, date=str(date).replace("-", ""), cls=cls, cancelled=False)
+		self.vouchers[guid] = dict(
+			guid=guid,
+			masterid=str(self._mid),
+			alter=self.counter,
+			date=str(date).replace("-", ""),
+			cls=cls,
+			cancelled=False,
+		)
 		return self.vouchers[guid]
 
 	def alter(self, guid, date=None):
@@ -69,7 +76,15 @@ class AlterTally:
 		elif "ERPNextReadBack" in xml:
 			kind = "lookup"
 		else:
-			kind = "ids" if "AllLedgerEntries" not in xml else ("masterids" if "ERPNextOnlyThese" in xml else ("changes" if "ERPNextAfterAlter" in xml else "window"))
+			kind = (
+				"ids"
+				if "AllLedgerEntries" not in xml
+				else (
+					"masterids"
+					if "ERPNextOnlyThese" in xml
+					else ("changes" if "ERPNextAfterAlter" in xml else "window")
+				)
+			)
 		info = {
 			"from": (re.search(r'SVFROMDATE TYPE="Date">(\d+)<', xml) or [0, ""])[1],
 			"to": (re.search(r'SVTODATE TYPE="Date">(\d+)<', xml) or [0, ""])[1],
@@ -83,16 +98,28 @@ class AlterTally:
 			self.fail_next.remove(kind)
 			return TallyResponse(ok=False, raw="", error="Timeout reaching Tally", error_kind="transient")
 		if kind == "counter":
-			rows = "".join(f'<COMPANY NAME="{c}"><NAME>{c}</NAME><ALTVCHID TYPE="Number"> {self.counter}</ALTVCHID></COMPANY>' for c in self.loaded)
-			return TallyResponse(ok=True, raw=f"<ENVELOPE><BODY><DATA><COLLECTION>{rows}</COLLECTION></DATA></BODY></ENVELOPE>")
+			rows = "".join(
+				f'<COMPANY NAME="{c}"><NAME>{c}</NAME><ALTVCHID TYPE="Number"> {self.counter}</ALTVCHID></COMPANY>'
+				for c in self.loaded
+			)
+			return TallyResponse(
+				ok=True, raw=f"<ENVELOPE><BODY><DATA><COLLECTION>{rows}</COLLECTION></DATA></BODY></ENVELOPE>"
+			)
 		if kind == "lookup":
 			mid = (re.search(r"\$MasterId = (\d+)", xml) or [0, ""])[1]
-			found = [v for v in self.vouchers.values() if v["masterid"] == mid and info["from"] <= v["date"] <= info["to"]]
+			found = [
+				v
+				for v in self.vouchers.values()
+				if v["masterid"] == mid and info["from"] <= v["date"] <= info["to"]
+			]
 			return TallyResponse(ok=True, raw=self._xml(found, lookup=True))
 		found = [
-			v for v in self.vouchers.values()
-			if v["cls"] == info["cls"] and info["from"] <= v["date"] <= info["to"]
-			and v["alter"] > info["after"] and (not info["mids"] or v["masterid"] in info["mids"])
+			v
+			for v in self.vouchers.values()
+			if v["cls"] == info["cls"]
+			and info["from"] <= v["date"] <= info["to"]
+			and v["alter"] > info["after"]
+			and (not info["mids"] or v["masterid"] in info["mids"])
 		]
 		return TallyResponse(ok=True, raw=self._xml(found))
 
@@ -101,7 +128,7 @@ class AlterTally:
 		rows = "".join(
 			f'<VOUCHER REMOTEID="{v["guid"]}"><GUID>{v["guid"]}</GUID><MASTERID TYPE="Number"> {v["masterid"]}</MASTERID>'
 			f'<ALTERID TYPE="Number"> {v["alter"]}</ALTERID><DATE>{v["date"]}</DATE><VOUCHERNUMBER>{v["masterid"]}</VOUCHERNUMBER>'
-			f'<ISCANCELLED>{"Yes" if v["cancelled"] else "No"}</ISCANCELLED><PARTYLEDGERNAME>Supplier X</PARTYLEDGERNAME></VOUCHER>'
+			f"<ISCANCELLED>{'Yes' if v['cancelled'] else 'No'}</ISCANCELLED><PARTYLEDGERNAME>Supplier X</PARTYLEDGERNAME></VOUCHER>"
 			for v in vouchers
 		)
 		return f"<ENVELOPE><BODY><DATA><COLLECTION>{rows}</COLLECTION></DATA></BODY></ENVELOPE>"
@@ -133,7 +160,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		self.not_supplier: set[str] = set()
 		self.failing: set[str] = set()
 		self.settings = frappe._dict(
-			enabled=1, tally_company=COMPANY, inbound_payments_from="2026-07-01",
+			enabled=1,
+			tally_company=COMPANY,
+			inbound_payments_from="2026-07-01",
 			sync_rules=[
 				frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1),
 				frappe._dict(document=P.RECEIPT_RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1),
@@ -179,7 +208,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		self.today = getdate(self.now.date())
 
 	def log(self, guid, field="status"):
-		return frappe.db.get_value("Tally Sync Log", {"tally_guid": guid, "direction": "Tally to ERPNext"}, field)
+		return frappe.db.get_value(
+			"Tally Sync Log", {"tally_guid": guid, "direction": "Tally to ERPNext"}, field
+		)
 
 	def cursor(self, side=P.PAY):
 		return P._cursor(COMPANY, side)
@@ -230,7 +261,7 @@ class TestAlterIdPull(IntegrationTestCase):
 		self.tally.add("new", "2026-10-21")
 		r = self.pull()
 		self.assertEqual((r["mode"], r["created"]), (P.CHANGES, 1))
-		changes = [i for k, i in self.tally.requests[self.mark:] if k == "changes"]
+		changes = [i for k, i in self.tally.requests[self.mark :] if k == "changes"]
 		self.assertTrue(changes and all(i["after"] == before for i in changes))
 		self.assertEqual(self.cursor().last_alter_id, self.tally.counter)
 
@@ -247,7 +278,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		r = self.pull()
 		self.assertEqual(r["created"], 0)
 		self.assertIsNone(self.log("ancient"))
-		self.assertTrue(all(i["from"] >= "20260701" for k, i in self.tally.requests[self.mark:] if k != "counter"))
+		self.assertTrue(
+			all(i["from"] >= "20260701" for k, i in self.tally.requests[self.mark :] if k != "counter")
+		)
 
 	def test_another_voucher_type_moving_the_counter_imports_nothing_and_moves_on(self):
 		self.settled()
@@ -266,7 +299,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		self.assertEqual(r["created"], 0)
 		self.assertEqual(self.log("e", "tally_change"), P.TALLY_EDITED)
 		self.assertEqual(self.log("c", "tally_change"), P.TALLY_CANCELLED)
-		self.assertEqual(frappe.db.count("Tally Sync Log", {"direction": "Tally to ERPNext", "status": "Synced"}), 2)
+		self.assertEqual(
+			frappe.db.count("Tally Sync Log", {"direction": "Tally to ERPNext", "status": "Synced"}), 2
+		)
 
 	def test_a_failed_read_keeps_the_counter_and_the_next_poll_reads_again(self):
 		self.settled()
@@ -311,8 +346,10 @@ class TestAlterIdPull(IntegrationTestCase):
 		r = self.pull()
 		self.assertEqual(r["created"], 1)
 		self.assertEqual(self.log("f"), "Synced")
-		mids = [i["mids"] for k, i in self.tally.requests[self.mark:] if k == "masterids"]
-		self.assertEqual(mids, [[self.tally.vouchers["f"]["masterid"]]], "only that voucher is fetched in full")
+		mids = [i["mids"] for k, i in self.tally.requests[self.mark :] if k == "masterids"]
+		self.assertEqual(
+			mids, [[self.tally.vouchers["f"]["masterid"]]], "only that voucher is fetched in full"
+		)
 
 	def test_a_deleted_voucher_is_found_by_the_daily_recheck(self):
 		self.tally.add("d", "2026-10-20")
@@ -331,7 +368,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		self.assertEqual(self.pull()["created"], 0, "dated after today")
 		self.later(days=4)
 		r = self.pull()
-		self.assertEqual((r["mode"], r["created"]), (P.RECHECK, 1), "nothing changed in Tally; the re-check finds it")
+		self.assertEqual(
+			(r["mode"], r["created"]), (P.RECHECK, 1), "nothing changed in Tally; the re-check finds it"
+		)
 
 	def test_a_big_recheck_fetches_a_bounded_number_and_continues_next_poll(self):
 		self.failing.update({"m1", "m2", "m3"})
@@ -366,7 +405,9 @@ class TestAlterIdPull(IntegrationTestCase):
 		for i in range(60):  # enough new work to pass the stored counter again
 			self.tally.add(f"n{i}", "2026-10-21") if i == 0 else self.tally.other_voucher_type_changed()
 		self.assertGreater(self.tally.counter, stored)
-		self.assertLessEqual(self.tally.vouchers["n0"]["alter"], stored, "its AlterId is below the stored counter")
+		self.assertLessEqual(
+			self.tally.vouchers["n0"]["alter"], stored, "its AlterId is below the stored counter"
+		)
 		self.assertEqual(self.pull()["created"], 0, "the changes read cannot see it")
 		self.later(days=1)
 		self.assertEqual(self.pull()["created"], 1)

@@ -15,7 +15,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tally_connector.sync import documents, mapping, purchase_invoice as PI, sales_invoice as SI
+from tally_connector.tally_connector.sync import documents, mapping
+from tally_connector.tally_connector.sync import purchase_invoice as PI
+from tally_connector.tally_connector.sync import sales_invoice as SI
 from tally_connector.tally_connector.sync.discovery import _discover_voucher_types
 from tally_connector.tally_connector.tally_client import TallyResponse
 from tally_connector.tally_connector.tests.helpers import configure_settings
@@ -27,9 +29,17 @@ from tally_connector.tally_connector.xml_reader import parse_voucher_types
 TALLY = "Test Tally Co"
 RULE = documents
 SALES_PAYLOAD = {
-	"company": TALLY, "sales_invoice": "SINV-NUM-1", "date": "2026-08-18", "party_ledger": "Customer A",
-	"party_amount": 100.0, "bill_ref": "SINV-NUM-1", "voucher_number": "SINV-NUM-1", "narration": "n",
-	"remote_id": "ERPNEXT-X-SINV-NUM-1", "inventory_lines": [], "ledger_lines": [{"ledger": "Sales", "amount": 100.0}],
+	"company": TALLY,
+	"sales_invoice": "SINV-NUM-1",
+	"date": "2026-08-18",
+	"party_ledger": "Customer A",
+	"party_amount": 100.0,
+	"bill_ref": "SINV-NUM-1",
+	"voucher_number": "SINV-NUM-1",
+	"narration": "n",
+	"remote_id": "ERPNEXT-X-SINV-NUM-1",
+	"inventory_lines": [],
+	"ledger_lines": [{"ledger": "Sales", "amount": 100.0}],
 	"depends_on_logs": [],
 }
 
@@ -37,7 +47,13 @@ SALES_PAYLOAD = {
 class TestApplyNumbering(IntegrationTestCase):
 	def apply(self, number="", reference="", **kw):
 		rule = frappe._dict(voucher_number=number, reference=reference)
-		args = {"name": "DOC-1", "posting_date": "2026-08-18", "bill_no": "BILL-9", "bill_date": "2026-08-10", **kw}
+		args = {
+			"name": "DOC-1",
+			"posting_date": "2026-08-18",
+			"bill_no": "BILL-9",
+			"bill_date": "2026-08-10",
+			**kw,
+		}
 		return documents.apply_numbering({"voucher_number": "DOC-1", "x": 1}, rule, **args)
 
 	def test_blank_choices_leave_the_payload_exactly_as_built(self):
@@ -48,7 +64,9 @@ class TestApplyNumbering(IntegrationTestCase):
 		self.assertNotIn("voucher_number", self.apply(RULE.NUMBER_BY_TALLY))
 		self.assertEqual(self.apply(RULE.FROM_DOCUMENT_NAME)["voucher_number"], "DOC-1")
 		self.assertEqual(self.apply(RULE.FROM_SUPPLIER_BILL)["voucher_number"], "BILL-9")
-		self.assertEqual(self.apply(RULE.FROM_SUPPLIER_BILL, bill_no="  ")["voucher_number"], "DOC-1", "no bill: its name")
+		self.assertEqual(
+			self.apply(RULE.FROM_SUPPLIER_BILL, bill_no="  ")["voucher_number"], "DOC-1", "no bill: its name"
+		)
 
 	def test_reference_choices(self):
 		got = self.apply(reference=RULE.FROM_DOCUMENT_NAME)
@@ -63,7 +81,11 @@ class TestApplyNumbering(IntegrationTestCase):
 
 class TestSalesReference(IntegrationTestCase):
 	def build(self, **rule):
-		settings = frappe._dict(sync_rules=[frappe._dict(document="Sales Invoice", direction="ERPNext to Tally", enabled=1, **rule)])
+		settings = frappe._dict(
+			sync_rules=[
+				frappe._dict(document="Sales Invoice", direction="ERPNext to Tally", enabled=1, **rule)
+			]
+		)
 		doc = frappe._dict(name="SINV-NUM-1", posting_date="2026-08-18", is_return=0)
 		with patch.object(SI, "build_sales_invoice_payload", return_value=dict(SALES_PAYLOAD)):
 			built = SI.SalesInvoiceAdapter().build(doc, settings)
@@ -76,17 +98,19 @@ class TestSalesReference(IntegrationTestCase):
 		self.assertNotIn("<REFERENCE>", xml)
 
 	def test_reference_can_be_the_invoice_name(self):
-		payload, xml = self.build(reference=RULE.FROM_DOCUMENT_NAME)
+		_payload, xml = self.build(reference=RULE.FROM_DOCUMENT_NAME)
 		self.assertIn("<REFERENCE>SINV-NUM-1</REFERENCE>", xml)
 		self.assertIn("<REFERENCEDATE>20260818</REFERENCEDATE>", xml)
 		self.assertIn("<VOUCHERNUMBER>SINV-NUM-1</VOUCHERNUMBER>", xml)
 
 	def test_tally_can_number_a_sale_itself(self):
-		payload, xml = self.build(voucher_number=RULE.NUMBER_BY_TALLY)
+		_payload, xml = self.build(voucher_number=RULE.NUMBER_BY_TALLY)
 		self.assertNotIn("<VOUCHERNUMBER>", xml)
 
 	def test_a_stored_payload_renders_its_reference(self):
-		voucher = SI.sales_voucher_from_payload({**SALES_PAYLOAD, "reference": "R-1", "reference_date": "2026-08-01"})
+		voucher = SI.sales_voucher_from_payload(
+			{**SALES_PAYLOAD, "reference": "R-1", "reference_date": "2026-08-01"}
+		)
 		self.assertEqual((voucher.reference, voucher.reference_date), ("R-1", "2026-08-01"))
 
 
@@ -96,8 +120,11 @@ class TestPurchaseNumbering(TypeCase):
 
 	def configure(self, **rule):
 		configure_settings(
-			tally_company="POC Test Company", erpnext_company="",
-			sync_rules=[{"document": "Purchase Invoice", "direction": "ERPNext to Tally", "enabled": 1, **rule}],
+			tally_company="POC Test Company",
+			erpnext_company="",
+			sync_rules=[
+				{"document": "Purchase Invoice", "direction": "ERPNext to Tally", "enabled": 1, **rule}
+			],
 		)
 
 	def sync(self, bill_no="SUP-77", bill_date="2026-09-01"):
@@ -157,10 +184,16 @@ class TestRuleValidation(IntegrationTestCase):
 			self.configure("Supplier", voucher_number=RULE.FROM_DOCUMENT_NAME)
 
 	def mirror(self, name, method):
-		frappe.get_doc({
-			"doctype": "Tally Voucher Type", "tally_company": TALLY, "voucher_type_name": name,
-			"numbering_method": method, "is_present": 1, "unique_key": mapping.make_unique_key(TALLY, name),
-		}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Tally Voucher Type",
+				"tally_company": TALLY,
+				"voucher_type_name": name,
+				"numbering_method": method,
+				"is_present": 1,
+				"unique_key": mapping.make_unique_key(TALLY, name),
+			}
+		).insert(ignore_permissions=True)
 
 	def warnings(self):
 		return [c for c in self.msgprint.call_args_list if "Manual" in str(c)]
@@ -217,20 +250,46 @@ class TestVoucherTypeDiscovery(IntegrationTestCase):
 		self.assertEqual((records[2].numbering_method, records[2].prevent_duplicates), ("Default", False))
 
 	def test_discovery_fills_the_mirror_and_marks_a_vanished_type(self):
-		stats = _discover_voucher_types(_Client(TallyResponse(ok=True, raw=VOUCHER_TYPES_XML)), TALLY, frappe.utils.now_datetime())
+		stats = _discover_voucher_types(
+			_Client(TallyResponse(ok=True, raw=VOUCHER_TYPES_XML)), TALLY, frappe.utils.now_datetime()
+		)
 		self.assertEqual(stats["count"], 3)
 		self.assertEqual(
-			frappe.db.get_value("Tally Voucher Type", {"tally_company": TALLY, "voucher_type_name": "Purchase"}, "numbering_method"), "Manual"
+			frappe.db.get_value(
+				"Tally Voucher Type",
+				{"tally_company": TALLY, "voucher_type_name": "Purchase"},
+				"numbering_method",
+			),
+			"Manual",
 		)
-		less = VOUCHER_TYPES_XML.replace('<VOUCHERTYPE NAME="Sales"', '<IGNORED NAME="Sales"').replace("</VOUCHERTYPE>\n</COLLECTION>", "</IGNORED>\n</COLLECTION>")
+		less = VOUCHER_TYPES_XML.replace('<VOUCHERTYPE NAME="Sales"', '<IGNORED NAME="Sales"').replace(
+			"</VOUCHERTYPE>\n</COLLECTION>", "</IGNORED>\n</COLLECTION>"
+		)
 		_discover_voucher_types(_Client(TallyResponse(ok=True, raw=less)), TALLY, frappe.utils.now_datetime())
-		self.assertEqual(frappe.db.get_value("Tally Voucher Type", {"tally_company": TALLY, "voucher_type_name": "Sales"}, "is_present"), 0)
+		self.assertEqual(
+			frappe.db.get_value(
+				"Tally Voucher Type", {"tally_company": TALLY, "voucher_type_name": "Sales"}, "is_present"
+			),
+			0,
+		)
 
 	def test_no_usable_answer_leaves_the_mirror_alone(self):
-		_discover_voucher_types(_Client(TallyResponse(ok=True, raw=VOUCHER_TYPES_XML)), TALLY, frappe.utils.now_datetime())
-		stats = _discover_voucher_types(_Client(TallyResponse(ok=False, raw="", error="Timeout")), TALLY, frappe.utils.now_datetime())
+		_discover_voucher_types(
+			_Client(TallyResponse(ok=True, raw=VOUCHER_TYPES_XML)), TALLY, frappe.utils.now_datetime()
+		)
+		stats = _discover_voucher_types(
+			_Client(TallyResponse(ok=False, raw="", error="Timeout")), TALLY, frappe.utils.now_datetime()
+		)
 		self.assertIn("error", stats)
-		stats = _discover_voucher_types(_Client(TallyResponse(ok=True, raw="<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>")), TALLY, frappe.utils.now_datetime())
+		stats = _discover_voucher_types(
+			_Client(
+				TallyResponse(
+					ok=True, raw="<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>"
+				)
+			),
+			TALLY,
+			frappe.utils.now_datetime(),
+		)
 		self.assertIn("error", stats)
 		self.assertEqual(frappe.db.count("Tally Voucher Type", {"tally_company": TALLY, "is_present": 1}), 3)
 
@@ -247,16 +306,27 @@ class TestGodownAutoMatch(IntegrationTestCase):
 		self.tag = frappe.generate_hash(length=5)
 
 	def godown(self, name):
-		frappe.get_doc({
-			"doctype": "Tally Godown", "tally_company": TALLY, "godown_name": name, "is_present": 1,
-			"unique_key": mapping.make_unique_key(TALLY, name),
-		}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Tally Godown",
+				"tally_company": TALLY,
+				"godown_name": name,
+				"is_present": 1,
+				"unique_key": mapping.make_unique_key(TALLY, name),
+			}
+		).insert(ignore_permissions=True)
 
 	def warehouse(self, name):
-		return frappe.get_doc({"doctype": "Warehouse", "warehouse_name": name, "company": self.COMPANY}).insert(ignore_permissions=True).name
+		return (
+			frappe.get_doc({"doctype": "Warehouse", "warehouse_name": name, "company": self.COMPANY})
+			.insert(ignore_permissions=True)
+			.name
+		)
 
 	def mapped(self, warehouse):
-		return frappe.db.get_value("Tally Godown Map", {"tally_company": TALLY, "warehouse": warehouse}, "tally_godown_name")
+		return frappe.db.get_value(
+			"Tally Godown Map", {"tally_company": TALLY, "warehouse": warehouse}, "tally_godown_name"
+		)
 
 	def test_a_warehouse_maps_to_the_godown_of_its_name_without_the_company_suffix(self):
 		self.godown(f"Bhiwandi {self.tag}")
@@ -275,7 +345,14 @@ class TestGodownAutoMatch(IntegrationTestCase):
 		self.godown(f"Bhiwandi {self.tag}")
 		self.godown(f"Main {self.tag}")
 		a = self.warehouse(f"Bhiwandi {self.tag}")
-		frappe.get_doc({"doctype": "Tally Godown Map", "warehouse": a, "tally_company": TALLY, "tally_godown_name": f"Main {self.tag}"}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Tally Godown Map",
+				"warehouse": a,
+				"tally_company": TALLY,
+				"tally_godown_name": f"Main {self.tag}",
+			}
+		).insert(ignore_permissions=True)
 		stats = mapping.suggest_godown_maps(TALLY, self.COMPANY)
 		self.assertEqual(self.mapped(a), f"Main {self.tag}")
 		self.assertGreaterEqual(stats["kept"], 1)
@@ -291,4 +368,7 @@ class TestGodownAutoMatch(IntegrationTestCase):
 
 	def test_no_godowns_in_the_mirror_creates_nothing(self):
 		self.warehouse(f"Bhiwandi {self.tag}")
-		self.assertEqual(mapping.suggest_godown_maps(TALLY, self.COMPANY), {"created": 0, "kept": 0, "ambiguous": 0, "unmatched": []})
+		self.assertEqual(
+			mapping.suggest_godown_maps(TALLY, self.COMPANY),
+			{"created": 0, "kept": 0, "ambiguous": 0, "unmatched": []},
+		)

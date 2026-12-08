@@ -23,7 +23,10 @@ CASES = (("UOM", "sync_uom"), ("Item Group", "sync_item_group"), ("Item", "sync_
 
 
 def rules(*extra):
-	return [{"document": d, "direction": "ERPNext to Tally", "enabled": 1} for d in (*DEFAULT_TEST_SYNC_RULES, *extra)]
+	return [
+		{"document": d, "direction": "ERPNext to Tally", "enabled": 1}
+		for d in (*DEFAULT_TEST_SYNC_RULES, *extra)
+	]
 
 
 class TestStockMasterRules(IntegrationTestCase):
@@ -47,7 +50,7 @@ class TestStockMasterRules(IntegrationTestCase):
 			doc = frappe._dict(doctype=doctype, name=f"X-{doctype}")
 			M.on_insert(doc)
 			M.on_update(doc)
-		for fn, spy in spies.items():
+		for _fn, spy in spies.items():
 			spy.assert_not_called()
 
 	def test_with_the_rule_on_insert_and_update_push(self):
@@ -77,7 +80,9 @@ class TestStockMasterRules(IntegrationTestCase):
 		rows = [r for r in rules() if r["document"] != "Item"]
 		rows.append({"document": "Item", "direction": "Tally to ERPNext", "enabled": 1})
 		settings = configure_settings(sync_rules=rows)
-		self.assertEqual(next(r.direction for r in settings.sync_rules if r.document == "Item"), "ERPNext to Tally")
+		self.assertEqual(
+			next(r.direction for r in settings.sync_rules if r.document == "Item"), "ERPNext to Tally"
+		)
 
 	def test_the_three_documents_can_be_chosen_in_the_rule_list(self):
 		# Proves the Select options reached the database (needs migrate on the site).

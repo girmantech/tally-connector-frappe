@@ -140,7 +140,7 @@ def sync_uom(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("UOM", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued UOM for Tally Unit sync. Sync Log {0} is Pending.").format(log_name)
@@ -226,7 +226,7 @@ def sync_item_group(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("Item Group", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued Item Group for Tally Stock Group sync. Sync Log {0} is Pending.").format(log_name)
@@ -328,7 +328,7 @@ def sync_item(name: str, trigger: str = "manual") -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields("Item", name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	enqueue_process_sync_log(log_name, force=trigger == "manual")
 	msg = _("Queued Item for Tally Stock Item sync. Sync Log {0} is Pending.").format(log_name)
@@ -381,11 +381,7 @@ def build_uom_payload(doc, settings, *, existing_log=None) -> dict | None:
 		prev = _stored_payload(existing_log)
 		prev_unit = (prev.get("unit_name") or "").strip()
 		prev_decimals = int(prev.get("decimal_places") or 0)
-		if (
-			existing_log.status == "Synced"
-			and prev_unit == unit_name
-			and prev_decimals == decimals
-		):
+		if existing_log.status == "Synced" and prev_unit == unit_name and prev_decimals == decimals:
 			return None
 		if prev.get("operation") == "alter":
 			old_name = (prev.get("old_name") or "").strip() or prev_unit
@@ -440,7 +436,9 @@ def build_item_group_payload(doc, settings, *, existing_log=None) -> dict | None
 
 	group_name = (doc.get("tally_stock_group_name") or doc.name or "").strip()
 	if not group_name:
-		raise MappingError(_("Stock Group name is required to sync Item Group {0} to Tally.").format(doc.name))
+		raise MappingError(
+			_("Stock Group name is required to sync Item Group {0} to Tally.").format(doc.name)
+		)
 
 	parent = tally_stock_group_parent(
 		_parent_tally_name(doc.parent_item_group),
@@ -460,16 +458,14 @@ def build_item_group_payload(doc, settings, *, existing_log=None) -> dict | None
 		# _parent_tally_name), so that alone tells us whether the parent group needs to exist
 		# in Tally as its own Stock Group before this one can reference it.
 		depends_on_logs = (
-			[d for d in [queue_dependency("Item Group", doc.parent_item_group, sync_item_group)] if d] if parent else []
+			[d for d in [queue_dependency("Item Group", doc.parent_item_group, sync_item_group)] if d]
+			if parent
+			else []
 		)
 		prev = _stored_payload(existing_log)
 		prev_group = (prev.get("group_name") or "").strip()
 		prev_parent = (prev.get("parent") or "").strip()
-		if (
-			existing_log.status == "Synced"
-			and prev_group == group_name
-			and prev_parent == parent
-		):
+		if existing_log.status == "Synced" and prev_group == group_name and prev_parent == parent:
 			return None
 		if prev.get("operation") == "alter":
 			old_name = (prev.get("old_name") or "").strip() or prev_group
@@ -528,7 +524,10 @@ def resolve_stock_item(item_code: str) -> tuple[str, str]:
 	"""(Tally Stock Item name, Tally base unit) ERPNext intends for this Item -- same rules as the master push."""
 	doc = frappe.get_cached_doc("Item", item_code)
 	# An item linked to a stock item Tally already held goes by Tally's own name.
-	item_name = linked_name("Item", item_code) or (doc.get("tally_stock_item_name") or doc.item_name or doc.name or "").strip()
+	item_name = (
+		linked_name("Item", item_code)
+		or (doc.get("tally_stock_item_name") or doc.item_name or doc.name or "").strip()
+	)
 	return item_name, _item_base_unit(doc.stock_uom)
 
 

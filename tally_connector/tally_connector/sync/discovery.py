@@ -126,7 +126,9 @@ def _record_status(settings, seen_on, status: str) -> None:
 	if settings.meta.has_field("last_discovery_on"):
 		frappe.db.set_single_value("Tally Settings", "last_discovery_on", seen_on, update_modified=False)
 	if settings.meta.has_field("last_discovery_status"):
-		frappe.db.set_single_value("Tally Settings", "last_discovery_status", status[:140], update_modified=False)
+		frappe.db.set_single_value(
+			"Tally Settings", "last_discovery_status", status[:140], update_modified=False
+		)
 
 
 def _upsert_groups(tally_company: str, records: list[GroupRecord], seen_on) -> dict:
@@ -267,7 +269,11 @@ def _discover_voucher_types(client, tally_company: str, seen_on) -> dict:
 		key = make_unique_key(tally_company, rec.name)
 		seen_keys.add(key)
 		existing = frappe.db.get_value("Tally Voucher Type", {"unique_key": key}, "name")
-		doc = frappe.get_doc("Tally Voucher Type", existing) if existing else frappe.new_doc("Tally Voucher Type")
+		doc = (
+			frappe.get_doc("Tally Voucher Type", existing)
+			if existing
+			else frappe.new_doc("Tally Voucher Type")
+		)
 		doc.unique_key = key
 		doc.tally_company = tally_company
 		doc.voucher_type_name = rec.name

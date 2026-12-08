@@ -10,6 +10,7 @@ from xml.sax.saxutils import escape
 
 from tally_connector.tally_connector.voucher_model import (
 	ACCOUNTING_VIEW,
+	BASE_CURRENCY,
 	BatchAllocation,
 	BillAllocation,
 	GstHeader,
@@ -296,6 +297,7 @@ def purchase_voucher(
 	gst: dict | None = None,
 	currency: str = "",
 	party_foreign_amount: float = 0.0,
+	base_currency: str = BASE_CURRENCY,
 ) -> TallyVoucher:
 	"""
 	The Purchase voucher described by a Purchase Invoice payload, as a TallyVoucher.
@@ -332,7 +334,11 @@ def purchase_voucher(
 				godown=line.get("godown") or godown,
 				batches=tuple(
 					BatchAllocation(
-						b["batch"], b["qty"], b["amount"], b.get("mfg_date") or "", b.get("expiry_date") or "",
+						b["batch"],
+						b["qty"],
+						b["amount"],
+						b.get("mfg_date") or "",
+						b.get("expiry_date") or "",
 						foreign_amount=b.get("foreign_amount") or 0.0,
 					)
 					for b in line.get("batches") or ()
@@ -343,12 +349,15 @@ def purchase_voucher(
 		),
 		outward=outward,
 		currency=currency,
+		base_currency=base_currency,
 		ledger_lines=(
 			LedgerLine(
 				party_ledger,
 				-party_amount,
 				is_party=True,
-				bills=(BillAllocation(bill_ref, -party_amount, bill_type, foreign_amount=-party_foreign_amount),),
+				bills=(
+					BillAllocation(bill_ref, -party_amount, bill_type, foreign_amount=-party_foreign_amount),
+				),
 				foreign_amount=-party_foreign_amount,
 			),
 			*(
@@ -379,6 +388,7 @@ def sales_voucher(
 	gst: dict | None = None,
 	currency: str = "",
 	party_foreign_amount: float = 0.0,
+	base_currency: str = BASE_CURRENCY,
 ) -> TallyVoucher:
 	"""
 	The Sales voucher (or Credit Note) a Sales Invoice payload describes.
@@ -413,7 +423,11 @@ def sales_voucher(
 				godown=line.get("godown") or godown,
 				batches=tuple(
 					BatchAllocation(
-						b["batch"], b["qty"], -b["amount"], b.get("mfg_date") or "", b.get("expiry_date") or "",
+						b["batch"],
+						b["qty"],
+						-b["amount"],
+						b.get("mfg_date") or "",
+						b.get("expiry_date") or "",
 						foreign_amount=-(b.get("foreign_amount") or 0.0),
 					)
 					for b in line.get("batches") or ()
@@ -424,16 +438,21 @@ def sales_voucher(
 		),
 		outward=not is_return,
 		currency=currency,
+		base_currency=base_currency,
 		ledger_lines=(
 			LedgerLine(
 				party_ledger,
 				party_amount,
 				is_party=True,
-				bills=(BillAllocation(bill_ref, party_amount, bill_type, foreign_amount=party_foreign_amount),),
+				bills=(
+					BillAllocation(bill_ref, party_amount, bill_type, foreign_amount=party_foreign_amount),
+				),
 				foreign_amount=party_foreign_amount,
 			),
 			*(
-				LedgerLine(line["ledger"], -line["amount"], foreign_amount=-(line.get("foreign_amount") or 0.0))
+				LedgerLine(
+					line["ledger"], -line["amount"], foreign_amount=-(line.get("foreign_amount") or 0.0)
+				)
 				for line in (ledger_lines or [])
 			),
 		),
@@ -584,13 +603,35 @@ def build_payment_vouchers_export_xml(
 		ids = " OR ".join(f"$MasterId = {int(str(m).strip())}" for m in master_ids)
 		extra_filters += ", ERPNextOnlyThese"
 		extra_formulae += f'\n\t\t\t\t\t<SYSTEM TYPE="Formulae" NAME="ERPNextOnlyThese">{ids}</SYSTEM>'
-	fetch = ("GUID", "MASTERID", "ALTERID", "VOUCHERTYPENAME", "VOUCHERNUMBER", "DATE", "ISCANCELLED", "ISOPTIONAL")
+	fetch = (
+		"GUID",
+		"MASTERID",
+		"ALTERID",
+		"VOUCHERTYPENAME",
+		"VOUCHERNUMBER",
+		"DATE",
+		"ISCANCELLED",
+		"ISOPTIONAL",
+	)
 	if not ids_only:
-		fetch = ("GUID", "MASTERID", "ALTERID", "VOUCHERTYPENAME", "VOUCHERNUMBER", "DATE", "PARTYLEDGERNAME",
-			"NARRATION", "ISCANCELLED", "ISOPTIONAL", "AllLedgerEntries")
+		fetch = (
+			"GUID",
+			"MASTERID",
+			"ALTERID",
+			"VOUCHERTYPENAME",
+			"VOUCHERNUMBER",
+			"DATE",
+			"PARTYLEDGERNAME",
+			"NARRATION",
+			"ISCANCELLED",
+			"ISOPTIONAL",
+			"AllLedgerEntries",
+		)
 	fetch_xml = "\n".join(f"\t\t\t\t\t\t<FETCH>{f}</FETCH>" for f in fetch)
 	# The Payment request keeps the exact shape it was verified with.
-	collection = "ERPNext Payment Vouchers" if voucher_class == "Payment" else f"ERPNext {voucher_class} Vouchers"
+	collection = (
+		"ERPNext Payment Vouchers" if voucher_class == "Payment" else f"ERPNext {voucher_class} Vouchers"
+	)
 	return f"""<ENVELOPE>
 	<HEADER>
 		<VERSION>1</VERSION>
@@ -670,7 +711,9 @@ def build_voucher_by_masterid_export_xml(
 	"""
 	company_xml = xml_text(company)
 	master_xml = xml_text(str(master_id).strip())
-	period = _period_xml(_tally_date_or_empty(from_date) or WIDEST_FROM, _tally_date_or_empty(to_date) or WIDEST_TO)
+	period = _period_xml(
+		_tally_date_or_empty(from_date) or WIDEST_FROM, _tally_date_or_empty(to_date) or WIDEST_TO
+	)
 	return f"""<ENVELOPE>
 	<HEADER>
 		<VERSION>1</VERSION>
@@ -882,7 +925,9 @@ def build_voucher_types_collection_xml(company: str) -> str:
 	)
 
 
-def _as_on_export_xml(company: str, collection: str, tally_type: str, fetch: tuple[str, ...], as_on, extra: str = "") -> str:
+def _as_on_export_xml(
+	company: str, collection: str, tally_type: str, fetch: tuple[str, ...], as_on, extra: str = ""
+) -> str:
 	"""A collection read as on a date: SVTODATE is the date, SVFROMDATE the start of its financial year."""
 	period_from, _period_to = financial_year_of(as_on)
 	to_date = _tally_date_or_empty(as_on) or WIDEST_TO
@@ -920,7 +965,11 @@ def build_party_balances_xml(company: str, group: str, as_on) -> str:
 	balance on that date; 1,742 creditors in 1 s.
 	"""
 	return _as_on_export_xml(
-		company, "ERPNextPartyBalances", "Ledger", ("Name", "Parent", "ClosingBalance"), as_on,
+		company,
+		"ERPNextPartyBalances",
+		"Ledger",
+		("Name", "Parent", "ClosingBalance"),
+		as_on,
 		extra=f"\n\t\t\t\t\t\t<CHILDOF>{xml_text(group)}</CHILDOF>\n\t\t\t\t\t\t<BELONGSTO>Yes</BELONGSTO>",
 	)
 
@@ -931,7 +980,11 @@ def build_open_bills_xml(company: str, as_on) -> str:
 	a client: 1,920 on 31-Mar-2026, 1,456 on 30-Sep-2025, 0.9 s).
 	"""
 	return _as_on_export_xml(
-		company, "ERPNextOpenBills", "Bills", ("Name", "Parent", "BillDate", "ClosingBalance", "IsAdvance"), as_on
+		company,
+		"ERPNextOpenBills",
+		"Bills",
+		("Name", "Parent", "BillDate", "ClosingBalance", "IsAdvance"),
+		as_on,
 	)
 
 
@@ -1205,7 +1258,9 @@ def _stock_item_gst_details_xml(gst_hsn_code: str, gst_applicable_from: str = ""
 	if not hsn:
 		return ""
 	hsn_xml = xml_text(hsn)
-	from_xml = xml_text(tally_date(gst_applicable_from)) if gst_applicable_from else DEFAULT_GST_APPLICABLE_FROM
+	from_xml = (
+		xml_text(tally_date(gst_applicable_from)) if gst_applicable_from else DEFAULT_GST_APPLICABLE_FROM
+	)
 	return f"""
 						<GSTAPPLICABLE>&#4; Applicable</GSTAPPLICABLE>
 						<GSTDETAILS.LIST>
@@ -1367,7 +1422,11 @@ def build_ledger_alter_xml(
 	lookup_name = (old_name or ledger_name).strip()
 	remote_attr = f' REMOTEID="{xml_text(remote_id)}"' if remote_id else ""
 	name_attr = f' NAME="{xml_text(lookup_name)}"' if lookup_name else ""
-	gstin_xml = f"\n\t\t\t\t\t\t<PARTYGSTIN>{xml_text(gstin)}</PARTYGSTIN>" if gstin is not None and str(gstin).strip() else ""
+	gstin_xml = (
+		f"\n\t\t\t\t\t\t<PARTYGSTIN>{xml_text(gstin)}</PARTYGSTIN>"
+		if gstin is not None and str(gstin).strip()
+		else ""
+	)
 	billwise_xml = ""
 	if is_billwise is not None:
 		billwise_xml = f"\n\t\t\t\t\t\t<ISBILLWISEON>{'Yes' if is_billwise else 'No'}</ISBILLWISEON>"

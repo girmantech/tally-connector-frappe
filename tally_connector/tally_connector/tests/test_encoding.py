@@ -31,7 +31,11 @@ class TestWire(unittest.TestCase):
 
 	def test_a_reply_without_byte_order_mark_is_read_from_its_content_type(self):
 		# Live: UTF-16 little-endian, no BOM, "text/xml; charset=utf-16".
-		reply = SimpleNamespace(content=f"<N>{TEXT}</N>".encode("utf-16-le"), headers={"Content-Type": "text/xml; charset=utf-16"}, text="garbage")
+		reply = SimpleNamespace(
+			content=f"<N>{TEXT}</N>".encode("utf-16-le"),
+			headers={"Content-Type": "text/xml; charset=utf-16"},
+			text="garbage",
+		)
 		self.assertEqual(response_text(reply), f"<N>{TEXT}</N>")
 
 	def test_a_reply_with_byte_order_mark_is_read_as_utf16(self):
@@ -40,18 +44,29 @@ class TestWire(unittest.TestCase):
 
 	def test_a_tunnel_error_page_keeps_its_own_charset(self):
 		page = "<html><body>The endpoint is offline. (ERR_NGROK_3200)</body></html>"
-		reply = SimpleNamespace(content=page.encode("utf-8"), headers={"Content-Type": "text/html; charset=utf-8"}, text=page)
+		reply = SimpleNamespace(
+			content=page.encode("utf-8"), headers={"Content-Type": "text/html; charset=utf-8"}, text=page
+		)
 		self.assertEqual(response_text(reply), page)
 
 	def test_a_response_without_bytes_falls_back_to_text(self):
-		reply = MagicMock(); reply.text = "<ENVELOPE/>"
+		reply = MagicMock()
+		reply.text = "<ENVELOPE/>"
 		self.assertEqual(response_text(reply), "<ENVELOPE/>")
 
 
 class TestRoundTrip(unittest.TestCase):
 	def test_non_ascii_text_reaches_tally_and_comes_back_intact(self):
 		tally = FakeTally(company="Co")
-		xml = build_payment_voucher_xml(company="Co", date="2026-11-19", party_ledger="Party ₹", cash_ledger="Cash", amount=1, narration=TEXT, remote_id="R-1")
+		xml = build_payment_voucher_xml(
+			company="Co",
+			date="2026-11-19",
+			party_ledger="Party ₹",
+			cash_ledger="Cash",
+			amount=1,
+			narration=TEXT,
+			remote_id="R-1",
+		)
 		with patch("tally_connector.tally_connector.tally_client.requests.post", tally):
 			result = TallyClient(base_url="http://127.0.0.1:9000").post_xml(xml)
 		self.assertTrue(result.ok, result.error)
@@ -65,7 +80,12 @@ class TestRoundTrip(unittest.TestCase):
 	def test_the_client_reads_the_reply_from_its_bytes(self):
 		# A platform whose default UTF-16 order differs would make requests' .text garbage; the bytes decide.
 		reply_xml = "<ENVELOPE><BODY><DATA><IMPORTRESULT><CREATED>1</CREATED><ERRORS>0</ERRORS><LASTVCHID>7</LASTVCHID></IMPORTRESULT></DATA></BODY></ENVELOPE>"
-		reply = SimpleNamespace(status_code=200, content=reply_xml.encode("utf-16-le"), headers={"Content-Type": "text/xml; charset=utf-16"}, text="㰀garbage")
+		reply = SimpleNamespace(
+			status_code=200,
+			content=reply_xml.encode("utf-16-le"),
+			headers={"Content-Type": "text/xml; charset=utf-16"},
+			text="㰀garbage",
+		)
 		with patch("tally_connector.tally_connector.tally_client.requests.post", return_value=reply):
 			result = TallyClient(base_url="http://127.0.0.1:9000").post_xml("<ENVELOPE/>")
 		self.assertTrue(result.ok, result.error)

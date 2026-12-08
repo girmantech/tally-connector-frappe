@@ -8,16 +8,20 @@ from frappe import _
 
 from tally_connector.tally_connector.sync import routing
 from tally_connector.tally_connector.sync.masters import sync_party_ledger as _sync_party_ledger
-from tally_connector.tally_connector.sync.stock_masters import (
-	sync_item as _sync_item,
-	sync_item_group as _sync_item_group,
-	sync_uom as _sync_uom,
-)
 from tally_connector.tally_connector.sync.outbox import get_settings, tally_ref
 from tally_connector.tally_connector.sync.payment_entry import sync_payment_entry as _sync_payment_entry
-from tally_connector.tally_connector.sync.sales_invoice import sync_sales_invoice as _sync_sales_invoice
 from tally_connector.tally_connector.sync.purchase_invoice import (
 	sync_purchase_invoice as _sync_purchase_invoice,
+)
+from tally_connector.tally_connector.sync.sales_invoice import sync_sales_invoice as _sync_sales_invoice
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_item as _sync_item,
+)
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_item_group as _sync_item_group,
+)
+from tally_connector.tally_connector.sync.stock_masters import (
+	sync_uom as _sync_uom,
 )
 from tally_connector.tally_connector.tally_client import TallyClient, validate_gateway_url
 
@@ -25,7 +29,7 @@ PARTY_DOCTYPES = ("Customer", "Supplier")
 
 
 @frappe.whitelist()
-def test_connection(tally_base_url=None, tally_company=None):
+def test_connection(tally_base_url: str | None = None, tally_company: str | None = None):
 	"""Probe Tally via the same client stack as production pushes (URL + auth headers)."""
 	settings = get_settings()
 	if not settings:
@@ -135,6 +139,15 @@ def sync_item(name: str):
 def retry_sync_log(name: str):
 	log = frappe.get_doc("Tally Sync Log", name)
 	log.check_permission("write")
+	# A retry posts the document itself, or creates a Payment Entry from Tally: the user must be allowed that too.
+	if log.direction == "Tally to ERPNext":
+		frappe.has_permission("Payment Entry", "create", throw=True)
+	elif (
+		log.reference_doctype
+		and log.reference_name
+		and frappe.db.exists(log.reference_doctype, log.reference_name)
+	):
+		frappe.get_doc(log.reference_doctype, log.reference_name).check_permission("write")
 	if log.status == "Synced" and tally_ref(log):
 		return {
 			"ok": True,
@@ -186,7 +199,7 @@ def _require_settings_write():
 
 
 @frappe.whitelist()
-def fetch_tally_companies(existing_rows=None, tally_base_url=None):
+def fetch_tally_companies(existing_rows: str | list | None = None, tally_base_url: str | None = None):
 	"""List loaded Tally companies and merge into Tally Settings. Does not drop mapped rows."""
 	_require_settings_write()
 	from tally_connector.tally_connector.sync.companies import fetch_and_merge_companies
@@ -195,17 +208,25 @@ def fetch_tally_companies(existing_rows=None, tally_base_url=None):
 
 
 @frappe.whitelist()
-def pull_tally_payments(from_date=None):
+def pull_tally_payments(from_date: str | None = None):
 	"""
 	Import Tally Payment and Receipt vouchers now (same as the scheduled poll), for each side whose
 	Sync Rule is on. from_date overrides the window start.
 	"""
 	_require_settings_write()
-	from tally_connector.tally_connector.sync.outbox import DIRECTION_TALLY_TO_ERP, get_settings, is_rule_enabled
+	from tally_connector.tally_connector.sync.outbox import (
+		DIRECTION_TALLY_TO_ERP,
+		get_settings,
+		is_rule_enabled,
+	)
 	from tally_connector.tally_connector.sync.payment_inbound import PAY, SIDES, pull_payments
 
 	settings = get_settings()
-	sides = [side for side, config in SIDES.items() if is_rule_enabled(config.rule, DIRECTION_TALLY_TO_ERP, settings)]
+	sides = [
+		side
+		for side, config in SIDES.items()
+		if is_rule_enabled(config.rule, DIRECTION_TALLY_TO_ERP, settings)
+	]
 	if not sides:
 		# The Payment pull says which rule to add, as it always did.
 		sides = [PAY]
@@ -214,7 +235,10 @@ def pull_tally_payments(from_date=None):
 		results = [pull_payments(trigger="manual", from_date=from_date or None, side=side) for side in sides]
 		if len(results) == 1:
 			return results[0]
-		merged = {"ok": all(r.get("ok") for r in results), "message": " | ".join(r.get("message") or "" for r in results)}
+		merged = {
+			"ok": all(r.get("ok") for r in results),
+			"message": " | ".join(r.get("message") or "" for r in results),
+		}
 		for key in ("created", "failed", "skipped", "out_of_window", "deleted"):
 			merged[key] = sum(r.get(key) or 0 for r in results)
 		return merged

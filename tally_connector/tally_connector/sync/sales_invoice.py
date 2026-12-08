@@ -24,7 +24,12 @@ from frappe.utils import cint, flt
 
 from tally_connector.tally_connector.sync import documents
 from tally_connector.tally_connector.sync.gst_header import party_gst_header
-from tally_connector.tally_connector.sync.outbox import MappingError, find_log, narration_with_remote_id, voucher_remote_id
+from tally_connector.tally_connector.sync.outbox import (
+	MappingError,
+	find_log,
+	narration_with_remote_id,
+	voucher_remote_id,
+)
 from tally_connector.tally_connector.voucher_model import AGAINST_REF, NEW_REF, TallyVoucher
 from tally_connector.tally_connector.xml_builder import sales_voucher
 
@@ -105,6 +110,8 @@ def sales_voucher_from_payload(payload: dict) -> TallyVoucher:
 		is_return=bool(payload.get("is_return")),
 		currency=payload.get("currency") or "",
 		party_foreign_amount=payload.get("party_foreign_amount") or 0.0,
+		# A payload queued before the base currency was resolved keeps the old "₹".
+		**({"base_currency": payload["base_currency"]} if payload.get("base_currency") else {}),
 	)
 
 
@@ -120,6 +127,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 		resolve_godown,
 		resolve_mapped_ledgers,
 		resolve_tax_lines,
+		tally_base_currency,
 		tally_currency,
 	)
 	from tally_connector.tally_connector.sync.masters import resolve_party_ledger_name
@@ -161,7 +169,11 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	# A tax row may split into rate-wise ledgers; each part is checked like a whole row was.
 	tax_lines = resolve_tax_lines(si, taxes, tally_company)
 	assert_gst_ledgers(
-		[(t.get("gst_tax_type"), t.account_head, ledger) for t, parts in zip(taxes, tax_lines) for ledger, _part in parts],
+		[
+			(t.get("gst_tax_type"), t.account_head, ledger)
+			for t, parts in zip(taxes, tax_lines, strict=True)
+			for ledger, _part in parts
+		],
 		tally_company,
 	)
 
@@ -171,6 +183,7 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	company_currency = frappe.get_cached_value("Company", si.company, "default_currency")
 	foreign = bool(si.currency) and si.currency != company_currency
 	currency = tally_currency(si.currency, tally_company) if foreign else ""
+	base_currency = tally_base_currency(si.company, tally_company) if foreign else ""
 
 	inventory_lines = []
 	for row in stock_rows:
@@ -213,12 +226,16 @@ def build_sales_invoice_payload(si, settings) -> dict:
 		ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + flt(row.base_net_amount, 2)
 		if foreign:
 			ledger_foreign[ledger] = ledger_foreign.get(ledger, 0.0) + flt(row.net_amount, 2)
-	for t, parts in zip(taxes, tax_lines):
+	for t, parts in zip(taxes, tax_lines, strict=True):
 		sign = -1 if t.get("add_deduct_tax") == "Deduct" else 1
 		base_total = flt(t.base_tax_amount_after_discount_amount, 2)
 		for ledger, part in parts:
 			ledger_totals[ledger] = ledger_totals.get(ledger, 0.0) + sign * part
-			if foreign and base_total and not (t.get("gst_tax_type") or _is_gst_ledger(ledger, tally_company)):
+			if (
+				foreign
+				and base_total
+				and not (t.get("gst_tax_type") or _is_gst_ledger(ledger, tally_company))
+			):
 				share = flt(t.tax_amount_after_discount_amount) * part / base_total
 				ledger_foreign[ledger] = ledger_foreign.get(ledger, 0.0) + sign * share
 
@@ -229,9 +246,13 @@ def build_sales_invoice_payload(si, settings) -> dict:
 		raise MappingError(_("Grand Total must be greater than zero."))
 
 	# Whatever does not reconcile (rounding adjustment, per-line rounding) goes to the round-off ledger.
-	balance = flt(party_amount - sum(line["amount"] for line in inventory_lines) - sum(ledger_totals.values()), 2)
+	balance = flt(
+		party_amount - sum(line["amount"] for line in inventory_lines) - sum(ledger_totals.values()), 2
+	)
 	if abs(balance) > MAX_ROUNDING_DIFF:
-		raise MappingError(_("Voucher does not balance: items + taxes differ from the total by {0}.").format(balance))
+		raise MappingError(
+			_("Voucher does not balance: items + taxes differ from the total by {0}.").format(balance)
+		)
 	if balance:
 		round_off_account = frappe.get_cached_value("Company", si.company, "round_off_account")
 		if not round_off_account:
@@ -256,7 +277,9 @@ def build_sales_invoice_payload(si, settings) -> dict:
 			2,
 		)
 		if not party_foreign:
-			raise MappingError(_("A {0} invoice must have an amount in {0} to send to Tally.").format(si.currency))
+			raise MappingError(
+				_("A {0} invoice must have an amount in {0} to send to Tally.").format(si.currency)
+			)
 
 	party_ledger = resolve_party_ledger_name("Customer", si.customer)
 	bill_ref, bill_type, original_logs = si.name[:100], NEW_REF, []
@@ -291,8 +314,19 @@ def build_sales_invoice_payload(si, settings) -> dict:
 	if is_return:
 		payload.update(is_return=1, bill_type=bill_type)
 	if foreign:
-		payload.update(currency=currency, party_foreign_amount=party_foreign, conversion_rate=flt(si.conversion_rate))
-	gst = party_gst_header(si, party_ledger=party_ledger, tally_company=tally_company, gstin_field="billing_address_gstin", address_field="customer_address")
+		payload.update(
+			currency=currency,
+			base_currency=base_currency,
+			party_foreign_amount=party_foreign,
+			conversion_rate=flt(si.conversion_rate),
+		)
+	gst = party_gst_header(
+		si,
+		party_ledger=party_ledger,
+		tally_company=tally_company,
+		gstin_field="billing_address_gstin",
+		address_field="customer_address",
+	)
 	if gst:
 		# Only when there is one, so a voucher without it keeps the payload it always had.
 		payload["gst_header"] = gst
@@ -306,7 +340,11 @@ def _is_gst_ledger(ledger: str, tally_company: str) -> bool:
 	Settings do not list the account), so Tally's own word counts too (verified on TallyPrime).
 	"""
 	return (
-		frappe.db.get_value("Tally Ledger", {"tally_company": tally_company, "ledger_name": ledger, "is_present": 1}, "tax_type")
+		frappe.db.get_value(
+			"Tally Ledger",
+			{"tally_company": tally_company, "ledger_name": ledger, "is_present": 1},
+			"tax_type",
+		)
 		or ""
 	).upper() == "GST"
 
@@ -330,7 +368,9 @@ def _original_bill(original: str) -> tuple[str, list[str]]:
 	log = find_log(DOCTYPE, original)
 	if not log:
 		raise MappingError(
-			_("Sales Invoice {0} is not in Tally. Sync it first: this Credit Note goes against its bill.").format(original)
+			_(
+				"Sales Invoice {0} is not in Tally. Sync it first: this Credit Note goes against its bill."
+			).format(original)
 		)
 	status, stored = frappe.db.get_value("Tally Sync Log", log, ["status", "payload"])
 	bill_ref = (frappe.parse_json(stored or "{}") or {}).get("bill_ref") or original[:100]
@@ -353,15 +393,21 @@ def _row_batches(row, si, qty: float, amount: float) -> list[dict]:
 
 	quantities: dict[str, float] = {}
 	if bundle:
-		for entry in frappe.get_all("Serial and Batch Entry", filters={"parent": bundle}, fields=["batch_no", "qty"]):
+		for entry in frappe.get_all(
+			"Serial and Batch Entry", filters={"parent": bundle}, fields=["batch_no", "qty"]
+		):
 			if not entry.batch_no:
-				raise MappingError(_("Row {0}: {1} has a serial number with no batch.").format(row.idx, row.item_code))
+				raise MappingError(
+					_("Row {0}: {1} has a serial number with no batch.").format(row.idx, row.item_code)
+				)
 			quantities[entry.batch_no] = quantities.get(entry.batch_no, 0.0) + abs(flt(entry.qty))
 	elif batch_no:
 		quantities[batch_no] = qty
 	if not quantities:
 		raise MappingError(
-			_("Row {0}: {1} is kept in batches but no batch was found for this row.").format(row.idx, row.item_code)
+			_("Row {0}: {1} is kept in batches but no batch was found for this row.").format(
+				row.idx, row.item_code
+			)
 		)
 	if abs(sum(quantities.values()) - qty) > 0.001:
 		raise MappingError(
@@ -374,7 +420,9 @@ def _row_batches(row, si, qty: float, amount: float) -> list[dict]:
 	for position, (batch, batch_qty) in enumerate(quantities.items(), start=1):
 		batch_amount = left if position == len(quantities) else flt(amount * batch_qty / qty, 2)
 		left = flt(left - batch_amount, 2)
-		mfg_date, expiry_date = frappe.db.get_value("Batch", batch, ["manufacturing_date", "expiry_date"]) or (None, None)
+		mfg_date, expiry_date = frappe.db.get_value(
+			"Batch", batch, ["manufacturing_date", "expiry_date"]
+		) or (None, None)
 		batches.append(
 			{
 				"batch": batch,
@@ -401,7 +449,11 @@ def _assert_batch_in_tally(item_name: str, batch: str, tally_company: str) -> No
 			and (reference_doctype = 'Purchase Invoice' or payload like '%%"is_return": 1%%')
 		limit 1
 		""",
-		{"company": tally_company, "batch": _like(f'"batch": "{batch}"'), "item": _like(f'"item_name": "{item_name}"')},
+		{
+			"company": tally_company,
+			"batch": _like(f'"batch": "{batch}"'),
+			"item": _like(f'"item_name": "{item_name}"'),
+		},
 	)
 	if not carried:
 		raise MappingError(
@@ -418,7 +470,9 @@ def _like(text: str) -> str:
 	return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def _assert_sales_ledgers(account_to_ledger: dict[str, str], tally_company: str, sales_group: str = SALES_GROUP):
+def _assert_sales_ledgers(
+	account_to_ledger: dict[str, str], tally_company: str, sales_group: str = SALES_GROUP
+):
 	"""A stock line posts to a sales ledger, as a purchase line must post to a purchase ledger."""
 	from tally_connector.tally_connector.sync.mapping import ledger_group_chain
 

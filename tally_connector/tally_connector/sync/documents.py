@@ -131,7 +131,9 @@ FROM_SUPPLIER_BILL = "Supplier bill number"
 NO_REFERENCE = "None"
 
 
-def apply_numbering(payload: dict, rule, *, name: str, posting_date, bill_no: str = "", bill_date=None) -> dict:
+def apply_numbering(
+	payload: dict, rule, *, name: str, posting_date, bill_no: str = "", bill_date=None
+) -> dict:
 	"""
 	The payload with the Sync Rule's voucher number and reference applied. A blank choice leaves the payload
 	exactly as the adapter built it. A supplier bill number the document lacks falls back to its name for the
@@ -172,9 +174,7 @@ def _skip_hook() -> bool:
 def _hook_applies(adapter: DocumentAdapter, doc) -> bool:
 	if _skip_hook():
 		return False
-	return bool(
-		is_rule_enabled(adapter.rule_document(doc), DIRECTION_ERP_TO_TALLY) and adapter.supports(doc)
-	)
+	return bool(is_rule_enabled(adapter.rule_document(doc), DIRECTION_ERP_TO_TALLY) and adapter.supports(doc))
 
 
 def on_insert(doc, method=None):
@@ -295,7 +295,7 @@ def _sync_document(doctype: str, name: str, trigger: str) -> dict:
 		request_xml=request_xml,
 	)
 	set_source_fields(doctype, name, "Pending")
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 	def alert(text):
 		if trigger in adapter.alert_triggers:
@@ -372,14 +372,14 @@ def _cancel_document(doctype: str, name: str, trigger: str) -> dict:
 		return {"ok": False, "error": "No Sync Log found to cancel against"}
 
 	set_source_fields(doctype, name, "Pending", guid=guid)
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	enqueue_process_sync_log(log_name, force=trigger == "manual", job_suffix="cancel")
 
 	result = {"ok": True, "status": "Pending", "log_name": log_name}
 	if adapter.alert_on_cancel:
-		result["message"] = _("Queued Tally cancellation. Open Sync Log {0} (same row as the original push).").format(
-			log_name
-		)
+		result["message"] = _(
+			"Queued Tally cancellation. Open Sync Log {0} (same row as the original push)."
+		).format(log_name)
 		if trigger in {"manual", "cancel"}:
 			frappe.msgprint(result["message"], indicator="blue", alert=True)
 	return result

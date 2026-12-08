@@ -57,14 +57,20 @@ class IntegrationTestGodownDiscovery(IntegrationTestCase):
 		frappe.db.delete("Tally Godown")
 
 	def present(self):
-		return sorted(frappe.get_all("Tally Godown", filters={"tally_company": COMPANY, "is_present": 1}, pluck="godown_name"))
+		return sorted(
+			frappe.get_all(
+				"Tally Godown", filters={"tally_company": COMPANY, "is_present": 1}, pluck="godown_name"
+			)
+		)
 
 	def test_discovery_fills_the_mirror(self):
 		self.tally.godowns["Job Worker A"] = {"id": "120", "parent": "Main Location"}
 		result = run_discovery()
 		self.assertEqual(result["godowns"]["created"], 2)
 		self.assertEqual(self.present(), ["Job Worker A", "Main Location"])
-		row = frappe.db.get_value("Tally Godown", {"godown_name": "Job Worker A"}, ["parent_godown", "tally_masterid"], as_dict=True)
+		row = frappe.db.get_value(
+			"Tally Godown", {"godown_name": "Job Worker A"}, ["parent_godown", "tally_masterid"], as_dict=True
+		)
 		self.assertEqual((row.parent_godown, row.tally_masterid), ("Main Location", "120"))
 		self.assertIn("Godowns 2+0 (absent 0)", result["message"])
 
@@ -73,7 +79,10 @@ class IntegrationTestGodownDiscovery(IntegrationTestCase):
 		run_discovery()
 		del self.tally.godowns["Job Worker A"]
 		result = run_discovery()
-		self.assertEqual((result["godowns"]["created"], result["godowns"]["updated"], result["godowns"]["absent"]), (0, 1, 1))
+		self.assertEqual(
+			(result["godowns"]["created"], result["godowns"]["updated"], result["godowns"]["absent"]),
+			(0, 1, 1),
+		)
 		self.assertEqual(self.present(), ["Main Location"])
 		self.assertEqual(frappe.db.count("Tally Godown"), 2)
 
@@ -91,18 +100,26 @@ class IntegrationTestGodownDiscovery(IntegrationTestCase):
 		result = self._run_with_godown_answer(lambda: FakeResponse(500, "Server error"))
 		self.assertIn("Godowns not read", result["message"])
 		self.assertNotIn("cut off", result["message"])
-		self.assertTrue(frappe.db.exists("Tally Ledger", {"tally_company": COMPANY, "ledger_name": "New Ledger"}))
+		self.assertTrue(
+			frappe.db.exists("Tally Ledger", {"tally_company": COMPANY, "ledger_name": "New Ledger"})
+		)
 		self.assertEqual(self.present(), ["Main Location"])
 
 	def test_an_answer_with_no_godowns_marks_nothing_absent(self):
 		run_discovery()
-		result = self._run_with_godown_answer(lambda: FakeResponse(200, "<ENVELOPE><BODY><DESC><CMPINFO><GODOWN>13</GODOWN></CMPINFO></DESC></BODY></ENVELOPE>"))
+		result = self._run_with_godown_answer(
+			lambda: FakeResponse(
+				200, "<ENVELOPE><BODY><DESC><CMPINFO><GODOWN>13</GODOWN></CMPINFO></DESC></BODY></ENVELOPE>"
+			)
+		)
 		self.assertEqual(result["godowns"], {"error": "Tally listed no godowns"})
 		self.assertEqual(self.present(), ["Main Location"])
 
 	def test_a_cut_off_answer_marks_nothing_absent(self):
 		run_discovery()
-		result = self._run_with_godown_answer(lambda: FakeResponse(200, '<ENVELOPE><BODY><GODOWN NAME="Other"><PARENT>x</PARENT>'))
+		result = self._run_with_godown_answer(
+			lambda: FakeResponse(200, '<ENVELOPE><BODY><GODOWN NAME="Other"><PARENT>x</PARENT>')
+		)
 		self.assertIn("cut off", result["godowns"]["error"])
 		self.assertEqual(self.present(), ["Main Location"])
 
@@ -117,10 +134,24 @@ class IntegrationTestGodownMap(IntegrationTestCase):
 		warehouses = frappe.get_all("Warehouse", filters={"is_group": 0}, pluck="name", limit=2)
 		self.wh, self.wh2 = warehouses
 		for name, present in (("Main Location", 1), ("Closed Godown", 0)):
-			frappe.get_doc({"doctype": "Tally Godown", "tally_company": COMPANY, "godown_name": name, "is_present": present}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{
+					"doctype": "Tally Godown",
+					"tally_company": COMPANY,
+					"godown_name": name,
+					"is_present": present,
+				}
+			).insert(ignore_permissions=True)
 
 	def add(self, warehouse, godown, company=None):
-		return frappe.get_doc({"doctype": "Tally Godown Map", "warehouse": warehouse, "tally_godown_name": godown, "tally_company": company}).insert(ignore_permissions=True)
+		return frappe.get_doc(
+			{
+				"doctype": "Tally Godown Map",
+				"warehouse": warehouse,
+				"tally_godown_name": godown,
+				"tally_company": company,
+			}
+		).insert(ignore_permissions=True)
 
 	def test_a_mapped_warehouse_resolves(self):
 		row = self.add(self.wh, " Main Location ")
@@ -131,7 +162,9 @@ class IntegrationTestGodownMap(IntegrationTestCase):
 		self.assertEqual(get_mapped_godown(self.wh), "")
 
 	def test_a_map_of_another_company_is_not_used(self):
-		frappe.get_doc({"doctype": "Tally Godown", "tally_company": "Other Co", "godown_name": "Far"}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": "Tally Godown", "tally_company": "Other Co", "godown_name": "Far"}).insert(
+			ignore_permissions=True
+		)
 		self.add(self.wh, "Far", company="Other Co")
 		self.assertEqual(get_mapped_godown(self.wh), "")
 		self.assertEqual(get_mapped_godown(self.wh, "Other Co"), "Far")

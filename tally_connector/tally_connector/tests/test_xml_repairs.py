@@ -14,7 +14,9 @@ from tally_connector.tally_connector.tally_client import TallyResponse
 from tally_connector.tally_connector.tests.test_payment_pull_slices import FakeClient, ok, vouchers_xml
 from tally_connector.tally_connector.xml_reader import inspect_response, parse_vouchers
 
-FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "payment_vouchers_20260901_20261021_response.xml")
+FIXTURE = os.path.join(
+	os.path.dirname(__file__), "fixtures", "payment_vouchers_20260901_20261021_response.xml"
+)
 
 
 class TestInspectResponse(unittest.TestCase):
@@ -60,7 +62,9 @@ class TestPullAndRepairs(unittest.TestCase):
 			enabled=1,
 			tally_company="Test Tally Co",
 			inbound_payments_from="2026-09-06",
-			sync_rules=[frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)],
+			sync_rules=[
+				frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)
+			],
 		)
 		self.processed, self.cursor, self.cached = [], [], {}
 
@@ -72,6 +76,7 @@ class TestPullAndRepairs(unittest.TestCase):
 				pass
 
 		real_cache = frappe.cache
+
 		class _Cache:
 			def __init__(inner):
 				inner.store = self.cached
@@ -94,10 +99,19 @@ class TestPullAndRepairs(unittest.TestCase):
 
 		for p in (
 			patch.object(P, "nowdate", lambda: "2026-10-21"),
-			patch.object(P, "process_payment_voucher", lambda v, s, raw_response="", side="Pay": self.processed.append(v.guid) or "created"),
+			patch.object(
+				P,
+				"process_payment_voucher",
+				lambda v, s, raw_response="", side="Pay": self.processed.append(v.guid) or "created",
+			),
 			patch.object(P, "_company_counter", lambda client, company: (100, "")),
 			patch.object(P, "_cursor", lambda company, side: {}),
-			patch.object(P, "_save_cursor", lambda company, side, result="", counter=None, recheck_on=None: counter is not None and self.cursor.append(company)),
+			patch.object(
+				P,
+				"_save_cursor",
+				lambda company, side, result="", counter=None, recheck_on=None: counter is not None
+				and self.cursor.append(company),
+			),
 			patch.object(P, "_flag_deleted_vouchers", lambda *a, **k: 0),
 			patch.object(P, "_", lambda text: text),
 			patch("frappe.db.commit"),

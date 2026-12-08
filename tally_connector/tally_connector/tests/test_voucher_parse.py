@@ -39,11 +39,16 @@ class TestPaymentVoucherParse(unittest.TestCase):
 		cls.by_number = {r.voucher_number: r for r in cls.records}
 
 	def entries(self, number):
-		return [(e.ledger, e.amount, [(b.name, b.bill_type, b.amount) for b in e.bills]) for e in self.by_number[number].entries]
+		return [
+			(e.ledger, e.amount, [(b.name, b.bill_type, b.amount) for b in e.bills])
+			for e in self.by_number[number].entries
+		]
 
 	def test_request_fixture_is_the_production_request(self):
 		# Guards the AllLedgerEntries FETCH: a builder change shows up here first.
-		self.assertEqual(build_payment_vouchers_export_xml("POC Test Company", "2026-09-01", "2026-10-21"), REQUEST)
+		self.assertEqual(
+			build_payment_vouchers_export_xml("POC Test Company", "2026-09-01", "2026-10-21"), REQUEST
+		)
 		self.assertIn("<FETCH>AllLedgerEntries</FETCH>", REQUEST)
 
 	def test_every_voucher_parsed_despite_illegal_char_refs(self):
@@ -116,7 +121,6 @@ class TestPaymentVoucherParse(unittest.TestCase):
 		party = next(e for e in self.by_number["7"].entries if e.ledger == "Abc Supplier")
 		self.assertEqual([(b.bill_type, b.amount) for b in party.bills], [("On Account", 600.0)])
 
-
 	def bills(self, number, ledger):
 		entry = next(e for e in self.by_number[number].entries if e.ledger == ledger)
 		return list(entry.bills)
@@ -186,8 +190,10 @@ class TestInboundPartyCheck(unittest.TestCase):
 
 	def test_every_simple_payment_in_the_fixture_passes(self):
 		simple = [
-			v for v in parse_vouchers(RESPONSE)
-			if len([e for e in v.entries if e.amount > 0]) == 1 and len([e for e in v.entries if e.amount < 0]) == 1
+			v
+			for v in parse_vouchers(RESPONSE)
+			if len([e for e in v.entries if e.amount > 0]) == 1
+			and len([e for e in v.entries if e.amount < 0]) == 1
 		]
 		self.assertEqual(len(simple), 15)
 		for v in simple:

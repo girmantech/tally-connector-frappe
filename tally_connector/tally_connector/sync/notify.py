@@ -18,7 +18,9 @@ def notify_sync_failure(log_name: str, error: str):
 
 		log = frappe.get_doc("Tally Sync Log", log_name)
 		link = get_url_to_form("Tally Sync Log", log_name)
-		subject_ref = log.reference_name or _("Tally voucher {0}").format(log.tally_masterid or log.tally_guid or "")
+		subject_ref = log.reference_name or _("Tally voucher {0}").format(
+			log.tally_masterid or log.tally_guid or ""
+		)
 		subject = _("Tally sync failed: {0} {1}").format(log.reference_doctype, subject_ref)
 		# Never include tunnel secrets / auth header values
 		message = _(
@@ -55,7 +57,9 @@ def notify_tally_change(log_name: str, change: str):
 		pe_ref = log.reference_name or ""
 		subject = _("Tally payment {0}: voucher {1}").format(_(change), voucher)
 		pe_link = (
-			'<a href="{0}">{1}</a>'.format(get_url_to_form("Payment Entry", pe_ref), frappe.utils.escape_html(pe_ref))
+			'<a href="{0}">{1}</a>'.format(
+				get_url_to_form("Payment Entry", pe_ref), frappe.utils.escape_html(pe_ref)
+			)
 			if pe_ref
 			else _("(none)")
 		)
@@ -126,7 +130,11 @@ def notify_endpoint_recovered(since: str = "", pending_count: int = 0):
 		subject = _("Tally gateway is reachable again — sync resumed")
 		message = (
 			_("<p>ERPNext can reach the Tally gateway again.</p>")
-			+ (_("<p>The outage started at {0}.</p>").format(frappe.utils.escape_html(since)) if since else "")
+			+ (
+				_("<p>The outage started at {0}.</p>").format(frappe.utils.escape_html(since))
+				if since
+				else ""
+			)
 			+ (
 				_("<p>{0} queued document(s) are being pushed now.</p>").format(pending_count)
 				if pending_count

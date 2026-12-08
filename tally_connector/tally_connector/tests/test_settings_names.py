@@ -34,14 +34,22 @@ class TestApplicableFrom(IntegrationTestCase):
 			self.assertNotIn("20200401", xml)
 
 	def test_no_hsn_means_no_date_at_all(self):
-		xml = build_stock_item_create_xml(company="C", item_name="I", parent="P", base_unit="Nos", gst_applicable_from="2017-07-01")
+		xml = build_stock_item_create_xml(
+			company="C", item_name="I", parent="P", base_unit="Nos", gst_applicable_from="2017-07-01"
+		)
 		self.assertNotIn("APPLICABLEFROM", xml)
 
 
 class IntegrationTestItemPayload(IntegrationTestCase):
 	def _payload(self, settings, existing_log=None):
-		doc = frappe._dict(name="ITEM-X", item_name="Item X", stock_uom="Nos", item_group="G", gst_hsn_code="8471")
-		with patch.object(SM, "_item_base_unit", return_value="Nos"), patch.object(SM, "_stock_group_tally_name", return_value="G"), patch.object(SM, "_queue_item_dependencies", return_value=[]):
+		doc = frappe._dict(
+			name="ITEM-X", item_name="Item X", stock_uom="Nos", item_group="G", gst_hsn_code="8471"
+		)
+		with (
+			patch.object(SM, "_item_base_unit", return_value="Nos"),
+			patch.object(SM, "_stock_group_tally_name", return_value="G"),
+			patch.object(SM, "_queue_item_dependencies", return_value=[]),
+		):
 			return SM.build_item_payload(doc, settings, existing_log=existing_log)
 
 	def test_the_setting_reaches_the_payload(self):
@@ -63,7 +71,16 @@ class IntegrationTestItemRequest(IntegrationTestCase):
 
 	def _request_for(self, operation):
 		sent = {}
-		payload = dict(ITEM, doctype="Item", name="X", remote_id="R", operation=operation, old_name="I", gst_applicable_from="2017-07-01", depends_on_logs=[])
+		payload = dict(
+			ITEM,
+			doctype="Item",
+			name="X",
+			remote_id="R",
+			operation=operation,
+			old_name="I",
+			gst_applicable_from="2017-07-01",
+			depends_on_logs=[],
+		)
 		doc = frappe._dict(name="X", is_stock_item=1, has_variants=0)
 
 		def capture(**kwargs):
@@ -92,7 +109,13 @@ class IntegrationTestPurchaseParentWiring(IntegrationTestCase):
 	"""The setting really reaches the stock line check of a Purchase Invoice."""
 
 	def _group_used(self, settings):
-		pi = SimpleNamespace(docstatus=1, company="E", update_stock=0, items=[frappe._dict(idx=1, item_code="I", expense_account="A")], get=lambda *_: [])
+		pi = SimpleNamespace(
+			docstatus=1,
+			company="E",
+			update_stock=0,
+			items=[frappe._dict(idx=1, item_code="I", expense_account="A")],
+			get=lambda *_: [],
+		)
 
 		class Stop(Exception):
 			pass
@@ -101,7 +124,10 @@ class IntegrationTestPurchaseParentWiring(IntegrationTestCase):
 			patch.object(PI, "_validate_supported"),
 			patch("tally_connector.tally_connector.sync.payment_entry.assert_company_mapped"),
 			patch("frappe.get_cached_value", return_value=1),
-			patch("tally_connector.tally_connector.sync.mapping.resolve_mapped_ledgers", return_value={("Account", "A"): "L"}),
+			patch(
+				"tally_connector.tally_connector.sync.mapping.resolve_mapped_ledgers",
+				return_value={("Account", "A"): "L"},
+			),
 			patch.object(PI, "_assert_purchase_ledgers", side_effect=Stop) as check,
 		):
 			with self.assertRaises(Stop):
@@ -109,9 +135,13 @@ class IntegrationTestPurchaseParentWiring(IntegrationTestCase):
 		return check.call_args.args[2]
 
 	def test_set_empty_and_spaces(self):
-		self.assertEqual(self._group_used(frappe._dict(tally_company="C", tally_purchase_parent=" Imports ")), "Imports")
+		self.assertEqual(
+			self._group_used(frappe._dict(tally_company="C", tally_purchase_parent=" Imports ")), "Imports"
+		)
 		self.assertEqual(self._group_used(frappe._dict(tally_company="C")), "Purchase Accounts")
-		self.assertEqual(self._group_used(frappe._dict(tally_company="C", tally_purchase_parent="  ")), "Purchase Accounts")
+		self.assertEqual(
+			self._group_used(frappe._dict(tally_company="C", tally_purchase_parent="  ")), "Purchase Accounts"
+		)
 
 
 class IntegrationTestParentGroups(IntegrationTestCase):
@@ -121,9 +151,23 @@ class IntegrationTestParentGroups(IntegrationTestCase):
 		frappe.db.delete("Tally Group", {"tally_company": COMPANY})
 		frappe.db.delete("Tally Ledger", {"tally_company": COMPANY})
 		for name, parent in (("Purchase Accounts", ""), ("Imports", ""), ("Other", "")):
-			frappe.get_doc({"doctype": "Tally Group", "tally_company": COMPANY, "group_name": name, "parent_group": parent}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{
+					"doctype": "Tally Group",
+					"tally_company": COMPANY,
+					"group_name": name,
+					"parent_group": parent,
+				}
+			).insert(ignore_permissions=True)
 		for ledger, parent in (("Buy", "Purchase Accounts"), ("Import Buy", "Imports")):
-			frappe.get_doc({"doctype": "Tally Ledger", "tally_company": COMPANY, "ledger_name": ledger, "parent_group": parent}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{
+					"doctype": "Tally Ledger",
+					"tally_company": COMPANY,
+					"ledger_name": ledger,
+					"parent_group": parent,
+				}
+			).insert(ignore_permissions=True)
 
 	def _clean(self):
 		# configure_settings commits, so a rollback alone would leave these for the next module.
@@ -148,7 +192,9 @@ class IntegrationTestParentGroups(IntegrationTestCase):
 			configure_settings(tally_company=COMPANY, tally_purchase_parent="Purchse Acounts")
 
 	def test_a_group_in_the_mirror_is_accepted_and_trimmed(self):
-		settings = configure_settings(tally_company=COMPANY, tally_purchase_parent=" Imports ", tally_sales_parent="Other")
+		settings = configure_settings(
+			tally_company=COMPANY, tally_purchase_parent=" Imports ", tally_sales_parent="Other"
+		)
 		self.assertEqual(settings.tally_purchase_parent, "Imports")
 
 	def test_an_empty_mirror_does_not_block_saving(self):

@@ -30,8 +30,8 @@ START, END = "2026-09-01", "2026-10-21"
 def export_with(guid, masterid):
 	return (
 		"<ENVELOPE><BODY><DATA><COLLECTION>"
-		f"<VOUCHER REMOTEID=\"{guid}\"><GUID>{guid}</GUID><PARTYLEDGERNAME>X</PARTYLEDGERNAME>"
-		f"<ISCANCELLED>No</ISCANCELLED><ALTERID TYPE=\"Number\"> 9</ALTERID><MASTERID TYPE=\"Number\"> {masterid}</MASTERID>"
+		f'<VOUCHER REMOTEID="{guid}"><GUID>{guid}</GUID><PARTYLEDGERNAME>X</PARTYLEDGERNAME>'
+		f'<ISCANCELLED>No</ISCANCELLED><ALTERID TYPE="Number"> 9</ALTERID><MASTERID TYPE="Number"> {masterid}</MASTERID>'
 		"</VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>"
 	)
 
@@ -75,7 +75,9 @@ class TestDeletedVouchers(IntegrationTestCase):
 		return doc, v
 
 	def flag(self, client, seen=()):
-		return P._flag_deleted_vouchers(client, "Test Tally Co", frappe.utils.getdate(START), frappe.utils.getdate(END), set(seen))
+		return P._flag_deleted_vouchers(
+			client, "Test Tally Co", frappe.utils.getdate(START), frappe.utils.getdate(END), set(seen)
+		)
 
 	def change(self, doc):
 		return frappe.db.get_value("Tally Sync Log", doc.name, "tally_change") or ""
@@ -165,8 +167,12 @@ class TestDeletedVouchers(IntegrationTestCase):
 		log_error.start()
 		self.addCleanup(log_error.stop)
 		settings = frappe._dict(
-			enabled=1, tally_company="Test Tally Co", inbound_payments_from=START,
-			sync_rules=[frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)],
+			enabled=1,
+			tally_company="Test Tally Co",
+			inbound_payments_from=START,
+			sync_rules=[
+				frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)
+			],
 		)
 
 		class _Lock:
@@ -194,7 +200,11 @@ class TestDeletedVouchers(IntegrationTestCase):
 			patch.object(P, "process_payment_voucher", lambda *a, **k: "skipped"),
 			patch.object(P, "_", lambda text: text),
 			patch("frappe.cache", lambda: _Cache()),
-			patch.object(P.TallyClient, "from_settings", return_value=FakeClient(ok(vouchers_xml()), TallyResponse(ok=False, raw="", error="down"))),
+			patch.object(
+				P.TallyClient,
+				"from_settings",
+				return_value=FakeClient(ok(vouchers_xml()), TallyResponse(ok=False, raw="", error="down")),
+			),
 		):
 			result = P.pull_payments(settings, trigger="scheduler")
 		self.assertFalse(result["ok"])
@@ -208,7 +218,11 @@ class TestDeletedVouchers(IntegrationTestCase):
 			patch.object(P, "process_payment_voucher", lambda *a, **k: "skipped"),
 			patch.object(P, "_", lambda text: text),
 			patch("frappe.cache", lambda: _Cache()),
-			patch.object(P.TallyClient, "from_settings", return_value=FakeClient(*[ok(vouchers_xml()) for _ in range(6)])),
+			patch.object(
+				P.TallyClient,
+				"from_settings",
+				return_value=FakeClient(*[ok(vouchers_xml()) for _ in range(6)]),
+			),
 		):
 			result = P.pull_payments(settings, trigger="scheduler")
 		self.assertTrue(result["ok"])

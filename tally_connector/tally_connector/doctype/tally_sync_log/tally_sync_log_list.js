@@ -6,7 +6,13 @@
 frappe.listview_settings["Tally Sync Log"] = {
 	filters: [["status", "!=", "Skipped"]],
 	get_indicator(doc) {
-		const colors = { Synced: "green", Failed: "red", Pending: "orange", "In Progress": "blue", Skipped: "gray" };
+		const colors = {
+			Synced: "green",
+			Failed: "red",
+			Pending: "orange",
+			"In Progress": "blue",
+			Skipped: "gray",
+		};
 		return [__(doc.status), colors[doc.status] || "gray", "status,=," + doc.status];
 	},
 };

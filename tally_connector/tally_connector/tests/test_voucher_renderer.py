@@ -54,7 +54,11 @@ def render_case(case):
 		return R.render_import(purchase_from_kwargs(**kw), kw["company"])
 	if case["builder"] == "payment":
 		return R.render_import(payment_from_kwargs(**kw), kw["company"])
-	cancel = M.VoucherCancel(master_id=kw["master_id"], voucher_type=kw.get("voucher_type", "Payment"), remote_id=kw.get("remote_id", ""))
+	cancel = M.VoucherCancel(
+		master_id=kw["master_id"],
+		voucher_type=kw.get("voucher_type", "Payment"),
+		remote_id=kw.get("remote_id", ""),
+	)
 	return R.render_cancel(cancel, kw["company"])
 
 
@@ -72,7 +76,16 @@ class TestSyntheticGolden(unittest.TestCase):
 		kinds = {c["builder"] for c in CASES}
 		self.assertEqual(kinds, {"purchase", "payment", "cancel"})
 		blob = "".join(c["expected"] for c in CASES)
-		for needle in ("Item Invoice", "Accounting Invoice", "<REFERENCEDATE>", "Cold Store", "Main Location", "&amp;", "&quot;", "&lt;"):
+		for needle in (
+			"Item Invoice",
+			"Accounting Invoice",
+			"<REFERENCEDATE>",
+			"Cold Store",
+			"Main Location",
+			"&amp;",
+			"&quot;",
+			"&lt;",
+		):
 			self.assertIn(needle, blob)
 
 
@@ -97,8 +110,14 @@ class TestPurchaseWrapperGolden(unittest.TestCase):
 
 	def test_the_model_amounts_follow_one_convention(self):
 		v = purchase_voucher(
-			date="2026-11-01", party_ledger="P", party_amount=118, bill_ref="B", narration="n",
-			inventory_lines=[{"item_name": "I", "qty": 1, "unit": "Nos", "rate": 100, "amount": 100, "ledger": "Buy"}],
+			date="2026-11-01",
+			party_ledger="P",
+			party_amount=118,
+			bill_ref="B",
+			narration="n",
+			inventory_lines=[
+				{"item_name": "I", "qty": 1, "unit": "Nos", "rate": 100, "amount": 100, "ledger": "Buy"}
+			],
 			ledger_lines=[{"ledger": "GST", "amount": 18}],
 		)
 		party = v.ledger_lines[0]
@@ -106,7 +125,11 @@ class TestPurchaseWrapperGolden(unittest.TestCase):
 		self.assertEqual(party.bills[0].amount, -118)
 		self.assertEqual(v.ledger_lines[1].amount, 18)
 		self.assertEqual(v.inventory_lines[0].amount, 100)
-		self.assertEqual(sum(l.amount for l in v.ledger_lines) + sum(l.amount for l in v.inventory_lines), 0, "debits = credits")
+		self.assertEqual(
+			sum(l.amount for l in v.ledger_lines) + sum(l.amount for l in v.inventory_lines),
+			0,
+			"debits = credits",
+		)
 
 
 class TestPaymentAndCancelWrappersGolden(unittest.TestCase):
@@ -138,14 +161,17 @@ class TestRealRequestsGolden(unittest.TestCase):
 				payload = json.loads(read(path[:-4] + ".payload.json"))
 				if payload.get("operation") == "cancel":
 					out = R.render_cancel(
-						M.VoucherCancel(payload["master_id"], "Purchase", payload["remote_id"]), payload["company"]
+						M.VoucherCancel(payload["master_id"], "Purchase", payload["remote_id"]),
+						payload["company"],
 					)
 				else:
 					keys = (
 						"company date party_ledger party_amount bill_ref narration remote_id "
 						"supplier_invoice_no supplier_invoice_date inventory_lines ledger_lines"
 					).split()
-					out = R.render_import(purchase_from_kwargs(**{k: payload[k] for k in keys}), payload["company"])
+					out = R.render_import(
+						purchase_from_kwargs(**{k: payload[k] for k in keys}), payload["company"]
+					)
 				self.assertEqual(out, read(path))
 
 
@@ -156,19 +182,35 @@ class TestRefusals(unittest.TestCase):
 
 	def test_a_gst_header_on_an_accounting_view_is_refused_not_dropped(self):
 		with self.assertRaises(NotImplementedError):
-			R.render_import(self.voucher(view=M.ACCOUNTING_VIEW, gst=M.GstHeader(party_gstin="09AAACA1111A1ZQ")), "Co")
+			R.render_import(
+				self.voucher(view=M.ACCOUNTING_VIEW, gst=M.GstHeader(party_gstin="09AAACA1111A1ZQ")), "Co"
+			)
 
 	def test_the_gst_header_on_an_invoice(self):
 		# The tags and order of a client's own Debit Note; Tally keeps them as sent.
-		header = M.GstHeader(registration_type="Regular", state="Dadra & Nagar Haveli and Daman & Diu", country="India", party_gstin="26AAACZ1234K1ZZ", place_of_supply="Maharashtra")
+		header = M.GstHeader(
+			registration_type="Regular",
+			state="Dadra & Nagar Haveli and Daman & Diu",
+			country="India",
+			party_gstin="26AAACZ1234K1ZZ",
+			place_of_supply="Maharashtra",
+		)
 		xml = R.render_import(self.voucher(gst=header), "Co")
-		expected = ["GSTREGISTRATIONTYPE>Regular<", "STATENAME>Dadra &amp; Nagar Haveli and Daman &amp; Diu<", "COUNTRYOFRESIDENCE>India<", "PARTYGSTIN>26AAACZ1234K1ZZ<", "PLACEOFSUPPLY>Maharashtra<"]
+		expected = [
+			"GSTREGISTRATIONTYPE>Regular<",
+			"STATENAME>Dadra &amp; Nagar Haveli and Daman &amp; Diu<",
+			"COUNTRYOFRESIDENCE>India<",
+			"PARTYGSTIN>26AAACZ1234K1ZZ<",
+			"PLACEOFSUPPLY>Maharashtra<",
+		]
 		positions = [xml.index(tag) for tag in expected]
 		self.assertEqual(positions, sorted(positions))
 		self.assertLess(xml.index("PLACEOFSUPPLY>"), xml.index("<ISINVOICE>"))
 
 	def test_an_empty_header_writes_nothing(self):
-		self.assertEqual(R.render_import(self.voucher(gst=M.GstHeader()), "Co"), R.render_import(self.voucher(), "Co"))
+		self.assertEqual(
+			R.render_import(self.voucher(gst=M.GstHeader()), "Co"), R.render_import(self.voucher(), "Co")
+		)
 
 	def test_stock_lines_in_an_accounting_view_are_refused(self):
 		stock = M.InventoryLine("I", 1, "Nos", 1, 1, "P")
@@ -189,8 +231,14 @@ class TestModelDrivenOutput(unittest.TestCase):
 
 	def test_the_party_line_is_written_before_other_ledger_lines_whatever_the_order_given(self):
 		v = M.TallyVoucher(
-			"Purchase", "2026-11-01", "n", "P",
-			ledger_lines=(M.LedgerLine("Tax", 18), M.LedgerLine("P", -118, is_party=True, bills=(M.BillAllocation("B", -118),))),
+			"Purchase",
+			"2026-11-01",
+			"n",
+			"P",
+			ledger_lines=(
+				M.LedgerLine("Tax", 18),
+				M.LedgerLine("P", -118, is_party=True, bills=(M.BillAllocation("B", -118),)),
+			),
 		)
 		xml = R.render_import(v, "Co")
 		self.assertLess(xml.index("<LEDGERNAME>P</LEDGERNAME>"), xml.index("<LEDGERNAME>Tax</LEDGERNAME>"))
@@ -198,13 +246,27 @@ class TestModelDrivenOutput(unittest.TestCase):
 	def test_a_credit_line_keeps_the_yes_flag_and_a_positive_amount_in_an_invoice_view(self):
 		v = M.TallyVoucher("Purchase", "2026-11-01", "n", "P", ledger_lines=(M.LedgerLine("TDS", -10),))
 		xml = R.render_import(v, "Co")
-		self.assertIn("<LEDGERNAME>TDS</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>10.00</AMOUNT>", xml)
+		self.assertIn(
+			"<LEDGERNAME>TDS</LEDGERNAME>\n\t\t\t\t\t\t\t<ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n\t\t\t\t\t\t\t<AMOUNT>10.00</AMOUNT>",
+			xml,
+		)
 
 	def test_a_party_with_several_bills_writes_each(self):
-		line = M.LedgerLine("P", -100, is_party=True, bills=(M.BillAllocation("A", -40), M.BillAllocation("B", -60, "Agst Ref")))
+		line = M.LedgerLine(
+			"P",
+			-100,
+			is_party=True,
+			bills=(M.BillAllocation("A", -40), M.BillAllocation("B", -60, "Agst Ref")),
+		)
 		xml = R.render_import(M.TallyVoucher("Purchase", "2026-11-01", "n", "P", ledger_lines=(line,)), "Co")
-		self.assertIn("<NAME>A</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>40.00</AMOUNT>", xml)
-		self.assertIn("<NAME>B</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>Agst Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>60.00</AMOUNT>", xml)
+		self.assertIn(
+			"<NAME>A</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>New Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>40.00</AMOUNT>",
+			xml,
+		)
+		self.assertIn(
+			"<NAME>B</NAME>\n\t\t\t\t\t\t\t\t<BILLTYPE>Agst Ref</BILLTYPE>\n\t\t\t\t\t\t\t\t<AMOUNT>60.00</AMOUNT>",
+			xml,
+		)
 
 
 if __name__ == "__main__":

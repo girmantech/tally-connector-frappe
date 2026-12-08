@@ -43,7 +43,9 @@ class TestMasterLinks(IntegrationTestCase):
 	# ----------------------------------------------------------------- helpers
 
 	def _supplier(self, name=None, gstin=""):
-		supplier = create_supplier(supplier_name=name or frappe.generate_hash(length=10), without_supplier_group=True)
+		supplier = create_supplier(
+			supplier_name=name or frappe.generate_hash(length=10), without_supplier_group=True
+		)
 		if gstin and frappe.get_meta("Supplier").has_field("gstin"):
 			frappe.db.set_value("Supplier", supplier.name, "gstin", gstin, update_modified=False)
 		return supplier
@@ -60,7 +62,11 @@ class TestMasterLinks(IntegrationTestCase):
 		return frappe.get_doc("Tally Sync Log", log_name), result
 
 	def _imports(self):
-		return [r for r in self.tally.requests if "<TALLYREQUEST>Import" in (r.get("body") or r.get("data") or str(r))]
+		return [
+			r
+			for r in self.tally.requests
+			if "<TALLYREQUEST>Import" in (r.get("body") or r.get("data") or str(r))
+		]
 
 	def _payload(self, log):
 		return json.loads(log.payload or "{}")
@@ -129,7 +135,9 @@ class TestMasterLinks(IntegrationTestCase):
 		self.assertEqual(self._imports(), [])
 
 	def test_a_date_cut_over_creates_only_newer_masters(self):
-		configure_settings(create_missing_masters=master_links.CREATE_FROM_DATE, create_masters_from="2026-01-01")
+		configure_settings(
+			create_missing_masters=master_links.CREATE_FROM_DATE, create_masters_from="2026-01-01"
+		)
 		old = self._supplier()
 		frappe.db.set_value("Supplier", old.name, "creation", "2025-06-01 10:00:00", update_modified=False)
 		log, _result = self._push("Supplier", old.name)
@@ -171,7 +179,9 @@ class TestMasterLinks(IntegrationTestCase):
 		self.tally.seed_ledger(tally_name, parent="Sundry Creditors")
 		log, _result = self._push("Supplier", supplier.name)
 		self.assertEqual(log.status, "Synced")
-		self.assertEqual(resolve_party_ledger_name("Supplier", supplier.name), tally_name, "vouchers use Tally's own name")
+		self.assertEqual(
+			resolve_party_ledger_name("Supplier", supplier.name), tally_name, "vouchers use Tally's own name"
+		)
 
 		again = sync_party_ledger("Supplier", supplier.name, trigger="update")
 		self.assertTrue(again.get("skipped"), again)
@@ -194,12 +204,18 @@ class TestMasterLinks(IntegrationTestCase):
 		self.assertTrue(already_synced("Supplier", supplier.name))
 
 		# The site moves from the test company to the live one: nothing Synced there yet.
-		configure_settings(tally_companies=[{"tally_company": "Live Co", "erpnext_company": "_Test Company", "enabled": 1}])
+		configure_settings(
+			tally_companies=[{"tally_company": "Live Co", "erpnext_company": "_Test Company", "enabled": 1}]
+		)
 		self.assertEqual(frappe.db.get_single_value("Tally Settings", "tally_company"), "Live Co")
 		self.assertFalse(already_synced("Supplier", supplier.name))
 		self.assertFalse(find_log("Supplier", supplier.name))
 
-		configure_settings(tally_companies=[{"tally_company": TEST_TALLY_COMPANY, "erpnext_company": "_Test Company", "enabled": 1}])
+		configure_settings(
+			tally_companies=[
+				{"tally_company": TEST_TALLY_COMPANY, "erpnext_company": "_Test Company", "enabled": 1}
+			]
+		)
 		self.assertTrue(already_synced("Supplier", supplier.name))
 
 	# ------------------------------------------------------------------- items
@@ -209,11 +225,28 @@ class TestMasterLinks(IntegrationTestCase):
 			if not frappe.db.exists("UOM", uom):
 				frappe.get_doc({"doctype": "UOM", "uom_name": uom}).insert(ignore_permissions=True)
 		if not frappe.db.exists("Item Group", "All Item Groups"):
-			frappe.get_doc({"doctype": "Item Group", "item_group_name": "All Item Groups", "is_group": 1}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{"doctype": "Item Group", "item_group_name": "All Item Groups", "is_group": 1}
+			).insert(ignore_permissions=True)
 		if not frappe.db.exists("Item Group", "ML Group"):
-			frappe.get_doc({"doctype": "Item Group", "item_group_name": "ML Group", "parent_item_group": "All Item Groups"}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{
+					"doctype": "Item Group",
+					"item_group_name": "ML Group",
+					"parent_item_group": "All Item Groups",
+				}
+			).insert(ignore_permissions=True)
 		code = f"ML-{frappe.generate_hash(length=8)}"
-		return make_item(code, {"is_stock_item": 1, "stock_uom": "Nos", "item_group": "ML Group", "gst_hsn_code": "999900", **extra})
+		return make_item(
+			code,
+			{
+				"is_stock_item": 1,
+				"stock_uom": "Nos",
+				"item_group": "ML Group",
+				"gst_hsn_code": "999900",
+				**extra,
+			},
+		)
 
 	def test_an_item_tally_holds_is_linked_without_its_unit_or_group(self):
 		item = self._item()
@@ -224,7 +257,9 @@ class TestMasterLinks(IntegrationTestCase):
 		self.assertEqual(log.status, "Synced")
 		self.assertEqual(self._imports(), [])
 		self.assertEqual(self._unit_and_group_logs(), before, "no UOM or Item Group was queued for it")
-		self.assertEqual(resolve_stock_item(item.name)[0], item.item_name.upper(), "vouchers use Tally's name")
+		self.assertEqual(
+			resolve_stock_item(item.name)[0], item.item_name.upper(), "vouchers use Tally's name"
+		)
 
 	def _unit_and_group_logs(self):
 		return {

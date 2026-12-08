@@ -54,7 +54,9 @@ def state_of_place_of_supply(place_of_supply: str) -> str:
 	return match.group(2).strip()
 
 
-def party_gst_header(doc, *, party_ledger: str, tally_company: str, gstin_field: str, address_field: str) -> dict:
+def party_gst_header(
+	doc, *, party_ledger: str, tally_company: str, gstin_field: str, address_field: str
+) -> dict:
 	"""
 	The header for ``doc``'s party, as a dict for the payload ({} when there is nothing to send).
 	Place of supply is the document's own (India Compliance sets it: the company's state on a
@@ -72,7 +74,9 @@ def party_gst_header(doc, *, party_ledger: str, tally_company: str, gstin_field:
 	address_name = doc.get(address_field)
 	# gst_state comes from India Compliance; without it the Address has only its country.
 	fields = ["country"] + (["gst_state"] if frappe.get_meta("Address").has_field("gst_state") else [])
-	address = (frappe.db.get_value("Address", address_name, fields, as_dict=True) if address_name else None) or {}
+	address = (
+		frappe.db.get_value("Address", address_name, fields, as_dict=True) if address_name else None
+	) or {}
 
 	country = (ledger.get("country_of_residence") or address.get("country") or "").strip()
 	if country and country.casefold() != INDIA:
@@ -87,7 +91,8 @@ def party_gst_header(doc, *, party_ledger: str, tally_company: str, gstin_field:
 
 	header = {
 		"registration_type": registration_type,
-		"state": (ledger.get("party_state") or "").strip() or tally_state(address.get("gst_state"), tally_company),
+		"state": (ledger.get("party_state") or "").strip()
+		or tally_state(address.get("gst_state"), tally_company),
 		"country": country or ("India" if (ledger or address) else ""),
 		"party_gstin": gstin,
 		"place_of_supply": tally_state(state_of_place_of_supply(doc.get("place_of_supply")), tally_company),

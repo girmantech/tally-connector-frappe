@@ -109,7 +109,11 @@ class LifecycleCase(IntegrationTestCase):
 	def log_row(self):
 		name = frappe.db.get_value(
 			"Tally Sync Log",
-			{"reference_doctype": self.source_doctype, "reference_name": self.name, "direction": "ERPNext to Tally"},
+			{
+				"reference_doctype": self.source_doctype,
+				"reference_name": self.name,
+				"direction": "ERPNext to Tally",
+			},
 			"name",
 		)
 		return frappe.get_doc("Tally Sync Log", name) if name else None
@@ -149,7 +153,9 @@ class TestPurchaseInvoiceHooks(LifecycleCase):
 		self.assertEqual(len(self.jobs), 1)
 		method, kwargs = self.jobs[0]
 		self.assertTrue(method.endswith(".run_sync_job"), method)
-		self.assertEqual((kwargs["queue"], kwargs["enqueue_after_commit"], kwargs["name"]), ("short", True, self.name))
+		self.assertEqual(
+			(kwargs["queue"], kwargs["enqueue_after_commit"], kwargs["name"]), ("short", True, self.name)
+		)
 
 	def test_during_migrate_nothing_happens(self):
 		self.settings("Purchase Invoice")
@@ -167,7 +173,9 @@ class TestPurchaseInvoiceHooks(LifecycleCase):
 		PI.on_cancel(self.doc())
 		method, kwargs = self.jobs[0]
 		self.assertTrue(method.endswith(".run_cancel_job"), method)
-		self.assertEqual((kwargs["queue"], kwargs["enqueue_after_commit"], kwargs["name"]), ("short", True, self.name))
+		self.assertEqual(
+			(kwargs["queue"], kwargs["enqueue_after_commit"], kwargs["name"]), ("short", True, self.name)
+		)
 
 	def test_the_queued_jobs_really_run_the_sync_and_the_cancel(self):
 		self.settings("Purchase Invoice")
@@ -183,10 +191,14 @@ class TestPurchaseInvoiceHooks(LifecycleCase):
 		# Those jobs carry only name=..., and live on until a worker picks them up after a deploy.
 		self.settings("Purchase Invoice")
 		self.doc()
-		with patch.object(PI, "build_purchase_invoice_payload", return_value=json.loads(read("real_TSL-00047.payload.json"))):
+		with patch.object(
+			PI, "build_purchase_invoice_payload", return_value=json.loads(read("real_TSL-00047.payload.json"))
+		):
 			PI.run_sync_job(self.name)
 		self.assertEqual(self.log_row().status, "Pending")
-		frappe.db.set_value("Tally Sync Log", self.log_row().name, {"status": "Synced", "tally_masterid": "65"})
+		frappe.db.set_value(
+			"Tally Sync Log", self.log_row().name, {"status": "Synced", "tally_masterid": "65"}
+		)
 		PI.run_cancel_job(self.name)
 		self.assertIn('ACTION="Cancel"', self.log_row().request_xml)
 		self.log_error.assert_not_called()
@@ -200,11 +212,14 @@ class TestPurchaseInvoiceHooks(LifecycleCase):
 			args = {k: v for k, v in kwargs.items() if k not in ("queue", "enqueue_after_commit")}
 			frappe.get_attr(method)(**args)
 		self.assertEqual(
-			self.log_error.call_args.kwargs["title"], f"Tally Connector: Purchase Invoice {self.name} sync failed"
+			self.log_error.call_args.kwargs["title"],
+			f"Tally Connector: Purchase Invoice {self.name} sync failed",
 		)
 
 	def test_insert_of_an_amended_document_clears_the_copied_identity(self):
-		doc = self.doc(amended_from="PINV-OLD", tally_sync_status="Synced", tally_guid="19", tally_last_error="x")
+		doc = self.doc(
+			amended_from="PINV-OLD", tally_sync_status="Synced", tally_guid="19", tally_last_error="x"
+		)
 		PI.on_insert(doc)
 		self.assertEqual((doc.tally_sync_status, doc.tally_guid, doc.tally_last_error), ("", "", ""))
 
@@ -265,9 +280,7 @@ class TestPurchaseInvoiceSync(LifecycleCase):
 	def test_connector_disabled(self):
 		self.doc()
 		frappe.db.set_single_value("Tally Settings", "enabled", 0)
-		self.assertEqual(
-			self.sync(), {"ok": False, "skipped": True, "error": "Connector disabled"}
-		)
+		self.assertEqual(self.sync(), {"ok": False, "skipped": True, "error": "Connector disabled"})
 		with self.assertRaises(frappe.ValidationError):
 			self.sync(trigger="manual")
 
@@ -297,7 +310,9 @@ class TestPurchaseInvoiceSync(LifecycleCase):
 		self.doc()
 		result = self.sync(error=MappingError("Map the account"))
 		row = self.log_row()
-		self.assertEqual(result, {"ok": False, "status": "Failed", "error": "Map the account", "log_name": row.name})
+		self.assertEqual(
+			result, {"ok": False, "status": "Failed", "error": "Map the account", "log_name": row.name}
+		)
 		self.assertEqual(row.status, "Failed")
 		self.assertEqual(row.attempts, 0)
 		self.assertEqual(json.loads(row.payload), {"purchase_invoice": self.name, "error": "Map the account"})
@@ -348,20 +363,29 @@ class TestPurchaseInvoiceCancel(LifecycleCase):
 
 	def test_a_push_that_never_reached_tally_is_abandoned(self):
 		self.doc()
-		with patch.object(PI, "build_purchase_invoice_payload", return_value=json.loads(read("real_TSL-00047.payload.json"))):
+		with patch.object(
+			PI, "build_purchase_invoice_payload", return_value=json.loads(read("real_TSL-00047.payload.json"))
+		):
 			PI.sync_purchase_invoice(self.name, trigger="submit")
 		log = self.log_row().name
 		self.jobs.clear()
-		self.assertEqual(PI.cancel_purchase_invoice(self.name), {"ok": True, "abandoned": True, "log_name": log})
+		self.assertEqual(
+			PI.cancel_purchase_invoice(self.name), {"ok": True, "abandoned": True, "log_name": log}
+		)
 		self.assertEqual(self.log_row().status, "Failed")
 		self.assertEqual(self.jobs, [], "the queued create will not fire")
 
 	def test_nothing_to_cancel(self):
-		self.assertEqual(PI.cancel_purchase_invoice(self.name), {"ok": True, "abandoned": False, "log_name": ""})
+		self.assertEqual(
+			PI.cancel_purchase_invoice(self.name), {"ok": True, "abandoned": False, "log_name": ""}
+		)
 
 	def test_connector_disabled(self):
 		frappe.db.set_single_value("Tally Settings", "enabled", 0)
-		self.assertEqual(PI.cancel_purchase_invoice(self.name), {"ok": False, "skipped": True, "error": "Connector disabled"})
+		self.assertEqual(
+			PI.cancel_purchase_invoice(self.name),
+			{"ok": False, "skipped": True, "error": "Connector disabled"},
+		)
 
 
 PAYLOAD = {
@@ -405,7 +429,9 @@ class TestPaymentEntryHooks(LifecycleCase):
 		doc = self.doc(payment_type="Pay", amended_from="")
 		with patch.object(PE, "build_payment_payload", side_effect=RuntimeError("boom")):
 			PE.on_submit(doc)
-		self.assertEqual(self.log_error.call_args.kwargs["title"], "Tally Connector: Payment Entry submit failed")
+		self.assertEqual(
+			self.log_error.call_args.kwargs["title"], "Tally Connector: Payment Entry submit failed"
+		)
 
 	def test_cancel_works_inline_and_a_crash_is_logged(self):
 		self.settings("Payment Entry (Pay)")
@@ -423,10 +449,14 @@ class TestPaymentEntryHooks(LifecycleCase):
 
 		with patch("frappe.db.get_value", get_value):
 			PE.on_cancel(self.docs[self.name])
-		self.assertEqual(self.log_error.call_args.kwargs["title"], "Tally Connector: Payment Entry cancel failed")
+		self.assertEqual(
+			self.log_error.call_args.kwargs["title"], "Tally Connector: Payment Entry cancel failed"
+		)
 
 	def test_insert_of_an_amended_document_clears_the_copied_identity(self):
-		doc = self.doc(amended_from="PE-OLD", tally_guid="19", tally_sync_status="Synced", tally_last_error="")
+		doc = self.doc(
+			amended_from="PE-OLD", tally_guid="19", tally_sync_status="Synced", tally_last_error=""
+		)
 		PE.on_insert(doc)
 		self.assertEqual(doc.tally_guid, "")
 
@@ -472,7 +502,9 @@ class TestPaymentEntrySync(LifecycleCase):
 		self.msgprint.assert_not_called()
 
 	def test_an_amended_document_is_stripped_before_the_sync(self):
-		doc = self.doc(amended_from="PE-OLD", tally_guid="19", tally_sync_status="Synced", tally_last_error="")
+		doc = self.doc(
+			amended_from="PE-OLD", tally_guid="19", tally_sync_status="Synced", tally_last_error=""
+		)
 		self.sync()
 		self.assertEqual(doc.tally_guid, "")
 		self.assertEqual(self.log_row().status, "Pending", "a new voucher, not the original's")
@@ -480,8 +512,14 @@ class TestPaymentEntrySync(LifecycleCase):
 	def test_waiting_on_a_master_does_not_queue_the_push(self):
 		self.doc(amended_from="", party_type="Supplier", party="Acme")
 		master = frappe.get_doc(
-			{"doctype": "Tally Sync Log", "reference_doctype": "Supplier", "reference_name": f"S-{self.name}",
-			 "direction": "ERPNext to Tally", "status": "Pending", "request_xml": "<x/>"}
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Supplier",
+				"reference_name": f"S-{self.name}",
+				"direction": "ERPNext to Tally",
+				"status": "Pending",
+				"request_xml": "<x/>",
+			}
 		)
 		master.flags.ignore_links = True
 		master.insert(ignore_permissions=True)
@@ -512,7 +550,9 @@ class TestPaymentEntrySync(LifecycleCase):
 		self.doc(amended_from="")
 		result = self.sync(error=MappingError("Map the bank"))
 		row = self.log_row()
-		self.assertEqual(result, {"ok": False, "status": "Failed", "error": "Map the bank", "log_name": row.name})
+		self.assertEqual(
+			result, {"ok": False, "status": "Failed", "error": "Map the bank", "log_name": row.name}
+		)
 		self.assertEqual(json.loads(row.payload), {"payment_entry": self.name, "error": "Map the bank"})
 		self.assertIn("Tally mapping failed: Map the bank", self.msgprint.call_args.args[0])
 		self.assertEqual(self.msgprint.call_args.kwargs["indicator"], "orange")

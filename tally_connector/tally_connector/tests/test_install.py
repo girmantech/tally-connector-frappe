@@ -27,12 +27,18 @@ class TestSyncRulesOnInstall(IntegrationTestCase):
 		install.add_sync_rules()
 		rules = self.rules()
 		self.assertEqual(sorted(doc for doc, _direction, _enabled in rules), sorted(FIXED_DIRECTIONS))
-		self.assertEqual({(doc, direction) for doc, direction, _enabled in rules}, set(FIXED_DIRECTIONS.items()))
-		self.assertFalse(any(enabled for _doc, _direction, enabled in rules), "nothing syncs until the user switches it on")
+		self.assertEqual(
+			{(doc, direction) for doc, direction, _enabled in rules}, set(FIXED_DIRECTIONS.items())
+		)
+		self.assertFalse(
+			any(enabled for _doc, _direction, enabled in rules), "nothing syncs until the user switches it on"
+		)
 
 	def test_rules_already_there_are_kept(self):
 		settings = frappe.get_single("Tally Settings")
-		settings.append("sync_rules", {"document": "Sales Invoice", "enabled": 1, "direction": "ERPNext to Tally"})
+		settings.append(
+			"sync_rules", {"document": "Sales Invoice", "enabled": 1, "direction": "ERPNext to Tally"}
+		)
 		settings.save(ignore_permissions=True)
 		install.add_sync_rules()
 		self.assertEqual(self.rules(), [("Sales Invoice", "ERPNext to Tally", 1)])
@@ -54,5 +60,7 @@ class TestUninstall(IntegrationTestCase):
 		theirs = self.job("other_app.tasks.fake_job_for_test")
 		install.before_uninstall()
 		self.assertFalse(frappe.db.exists("Scheduled Job Type", ours))
-		self.assertFalse(frappe.get_all("Scheduled Job Type", filters={"method": ["like", "tally_connector.%"]}))
+		self.assertFalse(
+			frappe.get_all("Scheduled Job Type", filters={"method": ["like", "tally_connector.%"]})
+		)
 		self.assertTrue(frappe.db.exists("Scheduled Job Type", theirs))

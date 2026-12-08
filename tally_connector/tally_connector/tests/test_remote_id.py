@@ -39,7 +39,10 @@ class _HeldLock:
 class TestFormat(IntegrationTestCase):
 	def test_site_key_goes_between_company_and_document(self):
 		self.assertEqual(make_remote_id(COMPANY, "PINV-26-00001"), "ERPNEXT-POC-Test-Company-PINV-26-00001")
-		self.assertEqual(make_remote_id(COMPANY, "PINV-26-00001", "a1b2c3"), "ERPNEXT-POC-Test-Company-a1b2c3-PINV-26-00001")
+		self.assertEqual(
+			make_remote_id(COMPANY, "PINV-26-00001", "a1b2c3"),
+			"ERPNEXT-POC-Test-Company-a1b2c3-PINV-26-00001",
+		)
 
 	def test_each_site_has_its_own_stable_key(self):
 		key = site_key()
@@ -51,7 +54,6 @@ class TestFormat(IntegrationTestCase):
 			self.assertNotEqual(site_key(), key, "a copy restored under another name gets another key")
 		finally:
 			frappe.local.site = real
-
 
 	def test_a_long_narration_keeps_its_remote_id(self):
 		# The check before a first post finds a voucher by "[REMOTEID]" at the end of its narration.
@@ -69,29 +71,51 @@ class TestWhichRemoteId(IntegrationTestCase):
 		self.name = f"PINV-RID-{frappe.generate_hash(length=6)}"
 
 	def log(self, **fields):
-		doc = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "Purchase Invoice", "reference_name": self.name, "direction": "ERPNext to Tally", "status": "Synced", **fields})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Purchase Invoice",
+				"reference_name": self.name,
+				"direction": "ERPNext to Tally",
+				"status": "Synced",
+				**fields,
+			}
+		)
 		doc.insert(ignore_permissions=True, ignore_links=True)
 		frappe.db.set_value("Tally Sync Log", doc.name, "tally_company", fields.get("tally_company", COMPANY))
 		return doc
 
 	def test_a_new_document_gets_this_sites_key(self):
-		self.assertEqual(voucher_remote_id("Purchase Invoice", self.name, COMPANY), make_remote_id(COMPANY, self.name, site_key()))
+		self.assertEqual(
+			voucher_remote_id("Purchase Invoice", self.name, COMPANY),
+			make_remote_id(COMPANY, self.name, site_key()),
+		)
 
 	def test_a_voucher_in_tally_keeps_the_remote_id_it_was_posted_with(self):
 		self.log(tally_masterid="77", remote_id="ERPNEXT-POC-Test-Company-OLD-FORM")
-		self.assertEqual(voucher_remote_id("Purchase Invoice", self.name, COMPANY), "ERPNEXT-POC-Test-Company-OLD-FORM")
+		self.assertEqual(
+			voucher_remote_id("Purchase Invoice", self.name, COMPANY), "ERPNEXT-POC-Test-Company-OLD-FORM"
+		)
 
 	def test_one_posted_before_remote_ids_were_stored_has_the_old_form(self):
 		self.log(tally_masterid="77", remote_id="")
-		self.assertEqual(voucher_remote_id("Purchase Invoice", self.name, COMPANY), make_remote_id(COMPANY, self.name))
+		self.assertEqual(
+			voucher_remote_id("Purchase Invoice", self.name, COMPANY), make_remote_id(COMPANY, self.name)
+		)
 
 	def test_a_document_that_never_reached_tally_gets_the_new_form(self):
 		self.log(status="Failed", remote_id="ERPNEXT-POC-Test-Company-OLD-FORM")
-		self.assertEqual(voucher_remote_id("Purchase Invoice", self.name, COMPANY), make_remote_id(COMPANY, self.name, site_key()))
+		self.assertEqual(
+			voucher_remote_id("Purchase Invoice", self.name, COMPANY),
+			make_remote_id(COMPANY, self.name, site_key()),
+		)
 
 	def test_another_tally_companys_voucher_does_not_count(self):
 		self.log(tally_masterid="77", remote_id="ERPNEXT-Other-OLD", tally_company="Other Co")
-		self.assertEqual(voucher_remote_id("Purchase Invoice", self.name, COMPANY), make_remote_id(COMPANY, self.name, site_key()))
+		self.assertEqual(
+			voucher_remote_id("Purchase Invoice", self.name, COMPANY),
+			make_remote_id(COMPANY, self.name, site_key()),
+		)
 
 
 class TestCollision(IntegrationTestCase):
@@ -112,15 +136,35 @@ class TestCollision(IntegrationTestCase):
 			self.addCleanup(p.stop)
 		self.addCleanup(frappe.db.rollback)
 		settings = frappe.get_single("Tally Settings")
-		settings.enabled, settings.tally_company, settings.tally_base_url = 1, COMPANY, "http://127.0.0.1:9000"
+		settings.enabled, settings.tally_company, settings.tally_base_url = (
+			1,
+			COMPANY,
+			"http://127.0.0.1:9000",
+		)
 		settings.save(ignore_permissions=True)
 		self.xml = build_payment_voucher_xml(
-			company=COMPANY, date="2026-08-18", party_ledger="POC Test Party", cash_ledger="Cash", amount=100,
-			narration="shared identity", remote_id="ERPNEXT-POC-Test-Company-ACC-PAY-SHARED",
+			company=COMPANY,
+			date="2026-08-18",
+			party_ledger="POC Test Party",
+			cash_ledger="Cash",
+			amount=100,
+			narration="shared identity",
+			remote_id="ERPNEXT-POC-Test-Company-ACC-PAY-SHARED",
 		)
 
 	def log(self, name):
-		doc = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "reference_name": name, "direction": "ERPNext to Tally", "status": "Pending", "attempts": 0, "payload": "{}", "request_xml": self.xml})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Payment Entry",
+				"reference_name": name,
+				"direction": "ERPNext to Tally",
+				"status": "Pending",
+				"attempts": 0,
+				"payload": "{}",
+				"request_xml": self.xml,
+			}
+		)
 		doc.insert(ignore_permissions=True, ignore_links=True)
 		return doc
 
@@ -136,7 +180,9 @@ class TestCollision(IntegrationTestCase):
 		self.assertEqual(second.status, "Failed")
 		self.assertIn("instead of creating a new one", second.error_message)
 		self.assertIn("ERPNEXT-POC-Test-Company-ACC-PAY-SHARED", second.error_message)
-		self.assertEqual(second.tally_masterid, first.tally_masterid, "the voucher it hit is kept, for a Retry to check")
+		self.assertEqual(
+			second.tally_masterid, first.tally_masterid, "the voucher it hit is kept, for a Retry to check"
+		)
 		self.assertEqual(self.tally.voucher_count(), 1, "Tally made no second voucher")
 
 	def test_a_retry_checks_the_voucher_it_hit(self):
@@ -154,7 +200,19 @@ class TestCollision(IntegrationTestCase):
 		from tally_connector.tally_connector.sync.documents import cancel_document
 
 		name = f"ACC-PAY-OLD-{frappe.generate_hash(length=6)}"
-		doc = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "reference_name": name, "direction": "ERPNext to Tally", "status": "Synced", "tally_masterid": "5", "remote_id": "ERPNEXT-POC-Test-Company-POSTED-LONG-AGO", "payload": '{"voucher_type": "Payment"}', "request_xml": self.xml})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Payment Entry",
+				"reference_name": name,
+				"direction": "ERPNext to Tally",
+				"status": "Synced",
+				"tally_masterid": "5",
+				"remote_id": "ERPNEXT-POC-Test-Company-POSTED-LONG-AGO",
+				"payload": '{"voucher_type": "Payment"}',
+				"request_xml": self.xml,
+			}
+		)
 		doc.insert(ignore_permissions=True, ignore_links=True)
 		with patch("tally_connector.tally_connector.sync.documents.set_source_fields"):
 			cancel_document("Payment Entry", name)
@@ -171,10 +229,26 @@ class TestCollision(IntegrationTestCase):
 
 	def tagged(self, name, remote_id):
 		xml = build_payment_voucher_xml(
-			company=COMPANY, date="2026-08-18", party_ledger="POC Test Party", cash_ledger="Cash", amount=100,
-			narration=f"{name} [{remote_id}]", remote_id=remote_id,
+			company=COMPANY,
+			date="2026-08-18",
+			party_ledger="POC Test Party",
+			cash_ledger="Cash",
+			amount=100,
+			narration=f"{name} [{remote_id}]",
+			remote_id=remote_id,
 		)
-		doc = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "reference_name": name, "direction": "ERPNext to Tally", "status": "Pending", "attempts": 0, "payload": "{}", "request_xml": xml})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Payment Entry",
+				"reference_name": name,
+				"direction": "ERPNext to Tally",
+				"status": "Pending",
+				"attempts": 0,
+				"payload": "{}",
+				"request_xml": xml,
+			}
+		)
 		doc.insert(ignore_permissions=True, ignore_links=True)
 		return doc
 
@@ -210,7 +284,9 @@ class TestCollision(IntegrationTestCase):
 		self.tally.remote_id_lookup_override = "<ENVELOPE><BODY><DATA></DATA></BODY></ENVELOPE>"
 		log = self.tagged("ACC-PAY-UNSURE", "ERPNEXT-POC-Test-Company-site01-ACC-PAY-UNSURE")
 		self.assertFalse(process_sync_log(log.name).ok)
-		self.assertIn("instead of creating a new one", frappe.db.get_value("Tally Sync Log", log.name, "error_message"))
+		self.assertIn(
+			"instead of creating a new one", frappe.db.get_value("Tally Sync Log", log.name, "error_message")
+		)
 
 	def test_a_voucher_tally_already_holds_is_not_looked_up(self):
 		log = self.tagged("ACC-PAY-KNOWN", "ERPNEXT-POC-Test-Company-site01-ACC-PAY-KNOWN")
@@ -218,4 +294,6 @@ class TestCollision(IntegrationTestCase):
 		before = len(self.lookups())
 		frappe.db.set_value("Tally Sync Log", log.name, "status", "Pending")
 		process_sync_log(log.name, force=True)
-		self.assertEqual(len(self.lookups()), before, "a Retry of a known voucher reads it back by MASTERID instead")
+		self.assertEqual(
+			len(self.lookups()), before, "a Retry of a known voucher reads it back by MASTERID instead"
+		)

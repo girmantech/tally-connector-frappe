@@ -36,7 +36,10 @@ class TestSlices(unittest.TestCase):
 		self.assertTrue(all((end - start).days + 1 <= P.SLICE_DAYS for start, end in slices))
 
 	def test_a_short_window_is_one_slice_and_a_single_day_works(self):
-		self.assertEqual(P._slices(getdate("2026-10-15"), getdate("2026-10-18")), [(getdate("2026-10-15"), getdate("2026-10-18"))])
+		self.assertEqual(
+			P._slices(getdate("2026-10-15"), getdate("2026-10-18")),
+			[(getdate("2026-10-15"), getdate("2026-10-18"))],
+		)
 		self.assertEqual(P._slices(getdate(TODAY), getdate(TODAY)), [(getdate(TODAY), getdate(TODAY))])
 
 	def test_start_after_end_is_no_slices(self):
@@ -65,22 +68,38 @@ class TestPullPayments(unittest.TestCase):
 			enabled=1,
 			tally_company="Test Tally Co",
 			inbound_payments_from="2026-09-06",
-			sync_rules=[frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)],
+			sync_rules=[
+				frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)
+			],
 		)
 		self.processed = []
 		self.cursor = []
 		for target, new in (
 			(P, ("nowdate", lambda: TODAY)),
-			(P, ("process_payment_voucher", lambda v, s, raw_response="", side="Pay": self.processed.append(v.guid) or "created")),
+			(
+				P,
+				(
+					"process_payment_voucher",
+					lambda v, s, raw_response="", side="Pay": self.processed.append(v.guid) or "created",
+				),
+			),
 			# No counter stored yet, so a pull reads the whole range in slices (the Full read).
 			(P, ("_company_counter", lambda client, company: (100, ""))),
 			(P, ("_cursor", lambda company, side: {})),
-			(P, ("_save_cursor", lambda company, side, result="", counter=None, recheck_on=None: counter is not None and self.cursor.append(company))),
+			(
+				P,
+				(
+					"_save_cursor",
+					lambda company, side, result="", counter=None, recheck_on=None: counter is not None
+					and self.cursor.append(company),
+				),
+			),
 			(P, ("_flag_deleted_vouchers", lambda *a, **k: 0)),
 		):
 			p = patch.object(target, new[0], new[1])
 			p.start()
 			self.addCleanup(p.stop)
+
 		# The pull holds a Redis lock and builds translated messages; a test of slicing should not
 		# need a running Redis for either.
 		class _Lock:

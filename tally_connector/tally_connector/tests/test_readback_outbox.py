@@ -195,8 +195,14 @@ class TestReadBackInOutbox(IntegrationTestCase):
 		known = self.log.tally_masterid
 		self.tally.vouchers.clear()  # Tally lost the REMOTEID link; voucher X now looks foreign
 		self.tally.vouchers["something-else"] = {
-			"id": known, "party": "x", "date": "", "amount": "", "cancelled": False,
-			"ledger_lines": [], "stock_items": [], "alter_id": "1",
+			"id": known,
+			"party": "x",
+			"date": "",
+			"amount": "",
+			"cancelled": False,
+			"ledger_lines": [],
+			"stock_items": [],
+			"alter_id": "1",
 		}
 		self.log.status = "Pending"
 		self.log.request_xml = self._xml()

@@ -176,7 +176,9 @@ class IntegrationTestChangedInTally(IntegrationTestCase):
 		process_payment_voucher(edited, self.settings)  # next poll, same edit
 
 		log = self._log()
-		self.assertEqual((log.tally_change, log.tally_alter_id, log.status), ("Edited in Tally", "91", "Synced"))
+		self.assertEqual(
+			(log.tally_change, log.tally_alter_id, log.status), ("Edited in Tally", "91", "Synced")
+		)
 		self.assertEqual(self.notify.call_count, 1)
 
 	def test_a_second_edit_is_announced_again(self):
@@ -197,7 +199,9 @@ class IntegrationTestChangedInTally(IntegrationTestCase):
 
 	def test_a_cancel_after_an_edit_replaces_the_flag(self):
 		process_payment_voucher(dataclasses.replace(self.voucher, alter_id="91"), self.settings)
-		process_payment_voucher(dataclasses.replace(self.voucher, alter_id="92", is_cancelled=True), self.settings)
+		process_payment_voucher(
+			dataclasses.replace(self.voucher, alter_id="92", is_cancelled=True), self.settings
+		)
 
 		self.assertEqual(self._log().tally_change, "Cancelled in Tally")
 
@@ -219,6 +223,8 @@ class IntegrationTestChangedInTally(IntegrationTestCase):
 		other = dataclasses.replace(self.voucher, guid="never-imported-guid", is_cancelled=True)
 		self.assertEqual(process_payment_voucher(other, self.settings), "skipped")
 		# Remembered as Skipped (no Payment Entry, no mail), so the re-check leaves it alone.
-		self.assertEqual(frappe.db.get_value("Tally Sync Log", {"tally_guid": "never-imported-guid"}, "status"), "Skipped")
+		self.assertEqual(
+			frappe.db.get_value("Tally Sync Log", {"tally_guid": "never-imported-guid"}, "status"), "Skipped"
+		)
 		self.assertFalse(frappe.db.exists("Payment Entry", {"tally_guid": "never-imported-guid"}))
 		self.notify.assert_not_called()

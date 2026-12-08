@@ -26,12 +26,20 @@ class TestEmailAlerts(IntegrationTestCase):
 		disable_connector()
 		self.addCleanup(disable_connector)
 		if not frappe.db.exists("User", MANAGER):
-			user = frappe.get_doc({"doctype": "User", "email": MANAGER, "first_name": "Alerts", "send_welcome_email": 0})
+			user = frappe.get_doc(
+				{"doctype": "User", "email": MANAGER, "first_name": "Alerts", "send_welcome_email": 0}
+			)
 			user.insert(ignore_permissions=True)
 			user.add_roles("Accounts Manager")
 		self.addCleanup(lambda: configure_settings(stop_email_alerts=0) and disable_connector())
 		self.log = frappe.get_doc(
-			{"doctype": "Tally Sync Log", "reference_doctype": "Purchase Invoice", "reference_name": "PINV-ALERT-TEST", "direction": "ERPNext to Tally", "status": "Failed"}
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Purchase Invoice",
+				"reference_name": "PINV-ALERT-TEST",
+				"direction": "ERPNext to Tally",
+				"status": "Failed",
+			}
 		)
 		self.log.insert(ignore_permissions=True, ignore_links=True)
 		frappe.db.commit()

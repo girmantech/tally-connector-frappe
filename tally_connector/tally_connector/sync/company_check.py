@@ -35,9 +35,9 @@ def company_counter(client, tally_company: str) -> tuple[int, str]:
 
 
 def not_loaded_message(tally_company: str, loaded: list[str]) -> str:
-	return _("Company '{0}' is not loaded in Tally (loaded: {1}). Load it in Tally; nothing was asked of it.").format(
-		tally_company, ", ".join(loaded) or _("none")
-	)
+	return _(
+		"Company '{0}' is not loaded in Tally (loaded: {1}). Load it in Tally; nothing was asked of it."
+	).format(tally_company, ", ".join(loaded) or _("none"))
 
 
 def company_not_loaded(error: str) -> bool:

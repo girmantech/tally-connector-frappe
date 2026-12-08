@@ -111,7 +111,9 @@ def _amount(debit: float, foreign: float, v: TallyVoucher | None, view: str) -> 
 	return tally_amount(debit, view=view)
 
 
-def _batch_allocations(line: InventoryLine, view: str, outward: bool = False, voucher: TallyVoucher | None = None) -> str:
+def _batch_allocations(
+	line: InventoryLine, view: str, outward: bool = False, voucher: TallyVoucher | None = None
+) -> str:
 	"""
 	One BATCHALLOCATIONS.LIST per batch. Tags and order as proven live (verified on TallyPrime).
 	Stock going out names the batch only: its dates are the ones it came in with (S3).
@@ -143,14 +145,22 @@ def _batch_allocations(line: InventoryLine, view: str, outward: bool = False, vo
 def _invoice_voucher(v: TallyVoucher) -> str:
 	party_xml = xml_text(v.party_ledger)
 	# Only when set, so a Purchase keeps the XML it always had (golden tests).
-	number_xml = f"\n\t\t\t\t\t\t<VOUCHERNUMBER>{xml_text(v.voucher_number)}</VOUCHERNUMBER>" if v.voucher_number else ""
+	number_xml = (
+		f"\n\t\t\t\t\t\t<VOUCHERNUMBER>{xml_text(v.voucher_number)}</VOUCHERNUMBER>"
+		if v.voucher_number
+		else ""
+	)
 	# Only when there is one, so a voucher without it keeps the XML it always had (golden tests).
-	gst_xml = "".join(f"\n\t\t\t\t\t\t<{tag}>{xml_text(value)}</{tag}>" for tag, value in (v.gst.tags() if v.gst else ()))
+	gst_xml = "".join(
+		f"\n\t\t\t\t\t\t<{tag}>{xml_text(value)}</{tag}>" for tag, value in (v.gst.tags() if v.gst else ())
+	)
 	reference_xml = ""
 	if v.reference:
 		reference_xml += f"\n\t\t\t\t\t\t<REFERENCE>{xml_text(v.reference)}</REFERENCE>"
 	if v.reference_date:
-		reference_xml += f"\n\t\t\t\t\t\t<REFERENCEDATE>{xml_text(tally_date(v.reference_date))}</REFERENCEDATE>"
+		reference_xml += (
+			f"\n\t\t\t\t\t\t<REFERENCEDATE>{xml_text(tally_date(v.reference_date))}</REFERENCEDATE>"
+		)
 
 	stock_flag = stock_line_flag(outward=v.outward)
 	parts = []
@@ -160,14 +170,24 @@ def _invoice_voucher(v: TallyVoucher) -> str:
 		qty = f"{format_quantity(line.qty)} {unit}"
 		rate = f"{format_rate(line.rate)}/{unit}"
 		if v.currency and line.foreign_amount and line.qty:
-			rate = forex_rate(line.rate, line.foreign_amount / line.qty, xml_text(v.currency), base=xml_text(v.base_currency), unit=unit)
-		allocations = _batch_allocations(line, v.view, v.outward, v) if line.batches else f"""
+			rate = forex_rate(
+				line.rate,
+				line.foreign_amount / line.qty,
+				xml_text(v.currency),
+				base=xml_text(v.base_currency),
+				unit=unit,
+			)
+		allocations = (
+			_batch_allocations(line, v.view, v.outward, v)
+			if line.batches
+			else f"""
 							<BATCHALLOCATIONS.LIST>
 								<GODOWNNAME>{xml_text(line.godown or DEFAULT_GODOWN)}</GODOWNNAME>
 								<AMOUNT>{amt}</AMOUNT>
 								<ACTUALQTY>{qty}</ACTUALQTY>
 								<BILLEDQTY>{qty}</BILLEDQTY>
 							</BATCHALLOCATIONS.LIST>"""
+		)
 		parts.append(
 			f"""
 						<ALLINVENTORYENTRIES.LIST>

@@ -204,7 +204,9 @@ def _ledger_with_gstin(client, company: str, gstin: str) -> Outcome | None:
 	try:
 		holders = [rec.name for rec in parse_ledgers(result.raw or "")]
 	except ValueError as exc:
-		return Outcome(REFUSE, message=_("Could not read Tally's ledgers for GSTIN {0}: {1}").format(gstin, str(exc)))
+		return Outcome(
+			REFUSE, message=_("Could not read Tally's ledgers for GSTIN {0}: {1}").format(gstin, str(exc))
+		)
 	if not holders:
 		return Outcome(CREATE)
 	return Outcome(
@@ -250,7 +252,9 @@ def _queue_requirements(payload: dict) -> list[str]:
 	return waiting
 
 
-def _unusable(client, company: str, doctype: str, name: str, payload: dict, record: MasterRecord) -> Outcome | None:
+def _unusable(
+	client, company: str, doctype: str, name: str, payload: dict, record: MasterRecord
+) -> Outcome | None:
 	if doctype in ("Supplier", "Customer"):
 		chain = _group_chain(client, company, record.parent)
 		if isinstance(chain, Outcome):

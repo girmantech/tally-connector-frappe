@@ -136,9 +136,16 @@ class FakeTally:
 		self._next_id += 1
 		self.groups[name] = {"id": str(self._next_id), "parent": parent}
 
-	def seed_stock_item(self, name: str, *, parent: str = "", base_unit: str = "Nos", batchwise: bool = False) -> None:
+	def seed_stock_item(
+		self, name: str, *, parent: str = "", base_unit: str = "Nos", batchwise: bool = False
+	) -> None:
 		self._next_id += 1
-		self.stock_items[name] = {"id": str(self._next_id), "parent": parent, "base_unit": base_unit, "batchwise": batchwise}
+		self.stock_items[name] = {
+			"id": str(self._next_id),
+			"parent": parent,
+			"base_unit": base_unit,
+			"batchwise": batchwise,
+		}
 
 	def seed_unit(self, name: str) -> None:
 		self._next_id += 1
@@ -180,7 +187,7 @@ class FakeTally:
 		if self.raise_connection_error:
 			raise requests.ConnectionError("simulated connection refused")
 		if self.redirect_to:
-			return FakeResponse(302, f'<html><body>moved to {self.redirect_to}</body></html>')
+			return FakeResponse(302, f"<html><body>moved to {self.redirect_to}</body></html>")
 		if self.offline:
 			return FakeResponse(404, NGROK_OFFLINE_HTML)
 		if self.force_status:
@@ -230,9 +237,7 @@ class FakeTally:
 
 		return FakeResponse(
 			200,
-			"<ENVELOPE><BODY><DATA>"
-			f"<CURRENTCOMPANY>{self.company}</CURRENTCOMPANY>"
-			"</DATA></BODY></ENVELOPE>",
+			f"<ENVELOPE><BODY><DATA><CURRENTCOMPANY>{self.company}</CURRENTCOMPANY></DATA></BODY></ENVELOPE>",
 		)
 
 	def _export_object(self, root) -> FakeResponse:
@@ -283,7 +288,9 @@ class FakeTally:
 			for name, rec in self.ledgers.items()
 			if want and (rec.get("gstin") or "").upper() == want
 		]
-		return FakeResponse(200, f"<ENVELOPE><BODY><DATA><COLLECTION>{''.join(parts)}</COLLECTION></DATA></BODY></ENVELOPE>")
+		return FakeResponse(
+			200, f"<ENVELOPE><BODY><DATA><COLLECTION>{''.join(parts)}</COLLECTION></DATA></BODY></ENVELOPE>"
+		)
 
 	def _export_ledgers(self) -> FakeResponse:
 		parts = []
@@ -448,7 +455,9 @@ class FakeTally:
 				items.append(_text_direct(child, "STOCKITEMNAME"))
 				for allocation in child:
 					if _localname(allocation).upper() == "ACCOUNTINGALLOCATIONS.LIST":
-						lines.append((_text_direct(allocation, "LEDGERNAME"), _text_direct(allocation, "AMOUNT")))
+						lines.append(
+							(_text_direct(allocation, "LEDGERNAME"), _text_direct(allocation, "AMOUNT"))
+						)
 		lines = [(ledger, amount) for ledger, amount in lines if ledger not in self.drop_ledgers]
 		return lines, items
 
@@ -485,11 +494,15 @@ class FakeTally:
 		if self.remote_id_lookup_override is not None:
 			return FakeResponse(200, self.remote_id_lookup_override)
 		formula = " ".join(el.text or "" for el in _find(root, "SYSTEM"))
-		needle = formula.split("CONTAINS", 1)[-1].strip().strip('"').casefold() if "CONTAINS" in formula else ""
+		needle = (
+			formula.split("CONTAINS", 1)[-1].strip().strip('"').casefold() if "CONTAINS" in formula else ""
+		)
 		rows = "".join(
 			f'<VOUCHER><MASTERID TYPE="Number"> {rec["id"]}</MASTERID></VOUCHER>'
 			for rec in self.vouchers.values()
-			if needle and needle in (rec.get("narration") or "").casefold() and self._in_requested_period(root, rec)
+			if needle
+			and needle in (rec.get("narration") or "").casefold()
+			and self._in_requested_period(root, rec)
 		)
 		return FakeResponse(
 			200,
@@ -504,7 +517,12 @@ class FakeTally:
 		formula = " ".join(el.text or "" for el in _find(root, "SYSTEM"))
 		wanted = formula.split("=")[-1].strip() if "=" in formula else ""
 		found = next(
-			(rec for rec in self.vouchers.values() if rec["id"] == wanted and self._in_requested_period(root, rec)), None
+			(
+				rec
+				for rec in self.vouchers.values()
+				if rec["id"] == wanted and self._in_requested_period(root, rec)
+			),
+			None,
 		)
 		rows = ""
 		if found is not None:
@@ -518,19 +536,22 @@ class FakeTally:
 						f"<LEDGERNAME>{_xml(ledger)}</LEDGERNAME><AMOUNT>{_xml(amount)}</AMOUNT>"
 						"</ALLLEDGERENTRIES.LIST>"
 					)
-			stock_xml = "".join(
-				f"<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_xml(item)}</STOCKITEMNAME>"
-				f"{found.get('batches', {}).get(position, '')}</ALLINVENTORYENTRIES.LIST>"
-				for position, item in enumerate([] if cancelled else found.get("stock_items", []))
-			) or "<ALLINVENTORYENTRIES.LIST> </ALLINVENTORYENTRIES.LIST>"  # live: empty placeholder when no stock
+			stock_xml = (
+				"".join(
+					f"<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_xml(item)}</STOCKITEMNAME>"
+					f"{found.get('batches', {}).get(position, '')}</ALLINVENTORYENTRIES.LIST>"
+					for position, item in enumerate([] if cancelled else found.get("stock_items", []))
+				)
+				or "<ALLINVENTORYENTRIES.LIST> </ALLINVENTORYENTRIES.LIST>"
+			)  # live: empty placeholder when no stock
 			rows = (
 				f'<VOUCHER REMOTEID="{guid}" VCHTYPE="Purchase">'
 				f"<GUID>{guid}</GUID>"
 				f"<PARTYLEDGERNAME>{'' if cancelled else _xml(found['party'])}</PARTYLEDGERNAME>"
 				f"<VOUCHERNUMBER>{found['id']}</VOUCHERNUMBER>"
 				f"<ISCANCELLED>{'Yes' if cancelled else 'No'}</ISCANCELLED>"
-				f"<ALTERID TYPE=\"Number\"> {found['alter_id']}</ALTERID>"
-				f"<MASTERID TYPE=\"Number\"> {found['id']}</MASTERID>"
+				f'<ALTERID TYPE="Number"> {found["alter_id"]}</ALTERID>'
+				f'<MASTERID TYPE="Number"> {found["id"]}</MASTERID>'
 				f"{stock_xml}{ledger_xml}"
 				"</VOUCHER>"
 			)

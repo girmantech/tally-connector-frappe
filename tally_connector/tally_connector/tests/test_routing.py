@@ -77,29 +77,37 @@ class RoutingCase(IntegrationTestCase):
 
 class TestConnections(RoutingCase):
 	def test_only_enabled_rows_and_in_table_order(self):
-		configure_settings(tally_companies=[
-			{"tally_company": TALLY_B, "erpnext_company": ERP_B, "enabled": 1},
-			{"tally_company": "Closed", "enabled": 0},
-			{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
-		])
+		configure_settings(
+			tally_companies=[
+				{"tally_company": TALLY_B, "erpnext_company": ERP_B, "enabled": 1},
+				{"tally_company": "Closed", "enabled": 0},
+				{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
+			]
+		)
 		self.assertEqual([c.tally_company for c in routing.connections()], [TALLY_B, TALLY_A])
 
 	def test_one_row_is_not_routed(self):
-		configure_settings(tally_companies=[{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1}])
+		configure_settings(
+			tally_companies=[{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1}]
+		)
 		self.assertEqual(routing.routed_connections(), [])
 
 	def test_two_enabled_rows_need_an_erp_company_each(self):
 		with self.assertRaisesRegex(frappe.ValidationError, f"{TALLY_B} has none"):
-			configure_settings(tally_companies=[
-				{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
-				{"tally_company": TALLY_B, "enabled": 1},
-			])
+			configure_settings(
+				tally_companies=[
+					{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
+					{"tally_company": TALLY_B, "enabled": 1},
+				]
+			)
 
 	def test_a_disabled_row_without_erp_is_allowed(self):
-		configure_settings(tally_companies=[
-			{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
-			{"tally_company": TALLY_B, "enabled": 0},
-		])
+		configure_settings(
+			tally_companies=[
+				{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1},
+				{"tally_company": TALLY_B, "enabled": 0},
+			]
+		)
 
 	def test_get_settings_answers_for_the_active_company_and_saves_nothing(self):
 		two_companies()
@@ -117,7 +125,12 @@ class TestConnections(RoutingCase):
 
 	def test_merged_answer(self):
 		a, b = routing.Connection(TALLY_A), routing.Connection(TALLY_B)
-		merged = routing._merged([(a, {"ok": True, "mapped": 2, "message": "fine"}), (b, {"ok": False, "mapped": 3, "message": "bad"})])
+		merged = routing._merged(
+			[
+				(a, {"ok": True, "mapped": 2, "message": "fine"}),
+				(b, {"ok": False, "mapped": 3, "message": "bad"}),
+			]
+		)
 		self.assertIs(merged["ok"], False)
 		self.assertEqual(merged["mapped"], 5)
 		self.assertEqual(merged["message"], f"{TALLY_A}: fine | {TALLY_B}: bad")
@@ -156,7 +169,9 @@ class TestVouchers(RoutingCase):
 	def test_a_document_goes_to_its_own_company(self):
 		for name, erp, tally in (("W-A", ERP_A, TALLY_A), ("W-B", ERP_B, TALLY_B)):
 			D.sync_document(DOCTYPE, self.doc(name, erp), trigger="submit")
-			row = frappe.db.get_value("Tally Sync Log", {"reference_name": name}, ["tally_company", "request_xml"], as_dict=True)
+			row = frappe.db.get_value(
+				"Tally Sync Log", {"reference_name": name}, ["tally_company", "request_xml"], as_dict=True
+			)
 			self.assertEqual(row.tally_company, tally)
 			self.assertEqual(company_of(row.request_xml), tally)
 
@@ -175,7 +190,10 @@ class TestVouchers(RoutingCase):
 		def post(client, xml, timeout=None):
 			if "ERPNextCompanyCounters" in xml:
 				# The company check before a push names no company; answer that B is loaded.
-				return TallyResponse(ok=True, raw=f'<ENVELOPE><BODY><DATA><COLLECTION><COMPANY NAME="{TALLY_B}"><ALTVCHID> 1</ALTVCHID></COMPANY></COLLECTION></DATA></BODY></ENVELOPE>')
+				return TallyResponse(
+					ok=True,
+					raw=f'<ENVELOPE><BODY><DATA><COLLECTION><COMPANY NAME="{TALLY_B}"><ALTVCHID> 1</ALTVCHID></COMPANY></COLLECTION></DATA></BODY></ENVELOPE>',
+				)
 			sent["settings_company"] = get_settings().tally_company
 			sent["xml_company"] = company_of(xml)
 			return TallyResponse(ok=False, raw="", error="stop here")
@@ -192,10 +210,21 @@ def find_log_any(reference):
 
 class TestLookups(RoutingCase):
 	def _row(self, company, status="Synced", guid="G"):
-		return frappe.get_doc({
-			"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "Nos",
-			"direction": "ERPNext to Tally", "status": status, "tally_guid": guid, "tally_company": company,
-		}).insert(ignore_permissions=True, ignore_links=True).name
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Tally Sync Log",
+					"reference_doctype": "UOM",
+					"reference_name": "Nos",
+					"direction": "ERPNext to Tally",
+					"status": status,
+					"tally_guid": guid,
+					"tally_company": company,
+				}
+			)
+			.insert(ignore_permissions=True, ignore_links=True)
+			.name
+		)
 
 	def test_inside_a_company_only_its_rows_count(self):
 		two_companies()
@@ -209,11 +238,25 @@ class TestLookups(RoutingCase):
 
 	def test_a_row_is_stamped_when_made(self):
 		two_companies()
-		row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "A", "direction": "ERPNext to Tally"})
+		row = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "UOM",
+				"reference_name": "A",
+				"direction": "ERPNext to Tally",
+			}
+		)
 		row.insert(ignore_permissions=True, ignore_links=True)
 		self.assertEqual(row.tally_company, TALLY_A)
 		with routing.using(routing.Connection(TALLY_B)):
-			row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "B", "direction": "ERPNext to Tally"})
+			row = frappe.get_doc(
+				{
+					"doctype": "Tally Sync Log",
+					"reference_doctype": "UOM",
+					"reference_name": "B",
+					"direction": "ERPNext to Tally",
+				}
+			)
 			row.insert(ignore_permissions=True, ignore_links=True)
 		self.assertEqual(row.tally_company, TALLY_B)
 
@@ -263,7 +306,9 @@ class TestPullsAndDiscovery(RoutingCase):
 		result = discover_masters()
 		self.assertEqual(set(result["by_company"]), {TALLY_A, TALLY_B})
 		for company in (TALLY_A, TALLY_B):
-			self.assertTrue(frappe.db.exists("Tally Godown", {"tally_company": company, "godown_name": "Main Location"}))
+			self.assertTrue(
+				frappe.db.exists("Tally Godown", {"tally_company": company, "godown_name": "Main Location"})
+			)
 		self.assertIn(TALLY_B, result["message"])
 
 	def test_scheduled_discovery_reads_both_and_one_failure_does_not_stop_the_other(self):
@@ -277,7 +322,10 @@ class TestPullsAndDiscovery(RoutingCase):
 			if company == TALLY_A:
 				raise RuntimeError("A is down")
 
-		with patch("tally_connector.tally_connector.sync.discovery.run_discovery", discover), patch("frappe.log_error"):
+		with (
+			patch("tally_connector.tally_connector.sync.discovery.run_discovery", discover),
+			patch("frappe.log_error"),
+		):
 			tasks.discover_tally_masters()
 		self.assertEqual(seen, [TALLY_A, TALLY_B])
 
@@ -302,11 +350,17 @@ class TestPullsAndDiscovery(RoutingCase):
 
 	def test_a_pull_only_checks_its_own_companys_imports_for_deletion(self):
 		for company, guid, masterid in ((TALLY_A, "GA", "5"), (TALLY_B, "GB", "6")):
-			frappe.get_doc({
-				"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "direction": "Tally to ERPNext",
-				"status": "Synced", "tally_guid": guid, "tally_company": company,
-				"payload": frappe.as_json({"date": "2026-10-01", "masterid": masterid}),
-			}).insert(ignore_permissions=True, ignore_links=True)
+			frappe.get_doc(
+				{
+					"doctype": "Tally Sync Log",
+					"reference_doctype": "Payment Entry",
+					"direction": "Tally to ERPNext",
+					"status": "Synced",
+					"tally_guid": guid,
+					"tally_company": company,
+					"payload": frappe.as_json({"date": "2026-10-01", "masterid": masterid}),
+				}
+			).insert(ignore_permissions=True, ignore_links=True)
 		looked = []
 
 		def lookup(client, company, masterid, voucher_date=""):
@@ -334,7 +388,9 @@ class TestPullsAndDiscovery(RoutingCase):
 class TestOneCompanyChangesNothing(RoutingCase):
 	def setUp(self):
 		super().setUp()
-		configure_settings(tally_companies=[{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1}])
+		configure_settings(
+			tally_companies=[{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1}]
+		)
 
 	def test_no_override_but_rows_are_still_this_companys(self):
 		seen = []
@@ -353,7 +409,16 @@ class TestOneCompanyChangesNothing(RoutingCase):
 		"""Lookups always filter by company, so a blank row counts only after the patch stamps it."""
 		from tally_connector.patches.v1_0.backfill_sync_log_company import execute
 
-		row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "Old", "direction": "ERPNext to Tally", "status": "Synced", "tally_guid": "G"})
+		row = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "UOM",
+				"reference_name": "Old",
+				"direction": "ERPNext to Tally",
+				"status": "Synced",
+				"tally_guid": "G",
+			}
+		)
 		row.insert(ignore_permissions=True, ignore_links=True)
 		frappe.db.set_value("Tally Sync Log", row.name, "tally_company", "")
 		self.assertEqual(find_log("UOM", "Old"), "")
@@ -362,7 +427,16 @@ class TestOneCompanyChangesNothing(RoutingCase):
 		self.assertTrue(already_synced("UOM", "Old"))
 
 	def test_rows_of_another_company_are_not_this_companys(self):
-		row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "Elsewhere", "direction": "ERPNext to Tally", "status": "Synced", "tally_guid": "G"})
+		row = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "UOM",
+				"reference_name": "Elsewhere",
+				"direction": "ERPNext to Tally",
+				"status": "Synced",
+				"tally_guid": "G",
+			}
+		)
 		row.insert(ignore_permissions=True, ignore_links=True)
 		frappe.db.set_value("Tally Sync Log", row.name, "tally_company", TALLY_B)
 		self.assertEqual(find_log("UOM", "Elsewhere"), "")
@@ -372,9 +446,20 @@ class TestOneCompanyChangesNothing(RoutingCase):
 		from tally_connector.patches.v1_0.backfill_sync_log_company import execute
 
 		for reference, company in (("Blank", ""), ("Other", TALLY_B)):
-			row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": reference, "direction": "ERPNext to Tally"})
+			row = frappe.get_doc(
+				{
+					"doctype": "Tally Sync Log",
+					"reference_doctype": "UOM",
+					"reference_name": reference,
+					"direction": "ERPNext to Tally",
+				}
+			)
 			row.insert(ignore_permissions=True, ignore_links=True)
 			frappe.db.set_value("Tally Sync Log", row.name, "tally_company", company)
 		execute()
-		self.assertEqual(frappe.db.get_value("Tally Sync Log", {"reference_name": "Blank"}, "tally_company"), TALLY_A)
-		self.assertEqual(frappe.db.get_value("Tally Sync Log", {"reference_name": "Other"}, "tally_company"), TALLY_B)
+		self.assertEqual(
+			frappe.db.get_value("Tally Sync Log", {"reference_name": "Blank"}, "tally_company"), TALLY_A
+		)
+		self.assertEqual(
+			frappe.db.get_value("Tally Sync Log", {"reference_name": "Other"}, "tally_company"), TALLY_B
+		)

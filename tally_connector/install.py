@@ -33,11 +33,15 @@ def add_sync_rules():
 		return
 	documents = frappe.get_meta("Tally Sync Rule").get_field("document").options.split("\n")
 	for document in [d for d in documents if d]:
-		settings.append("sync_rules", {"document": document, "enabled": 0, "direction": FIXED_DIRECTIONS[document]})
+		settings.append(
+			"sync_rules", {"document": document, "enabled": 0, "direction": FIXED_DIRECTIONS[document]}
+		)
 	settings.save(ignore_permissions=True)
 
 
 def before_uninstall():
 	"""Frappe leaves an app's Scheduled Job Types behind; the scheduler would then call code that is gone."""
-	for name in frappe.get_all("Scheduled Job Type", filters={"method": ["like", "tally_connector.%"]}, pluck="name"):
+	for name in frappe.get_all(
+		"Scheduled Job Type", filters={"method": ["like", "tally_connector.%"]}, pluck="name"
+	):
 		frappe.delete_doc("Scheduled Job Type", name, ignore_permissions=True, force=True)

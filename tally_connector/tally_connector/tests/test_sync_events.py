@@ -64,8 +64,13 @@ class TestSyncEvents(IntegrationTestCase):
 		settings.tally_base_url = "http://127.0.0.1:9000"
 		settings.save(ignore_permissions=True)
 		self.create_xml = build_payment_voucher_xml(
-			company=COMPANY, date="2026-08-18", party_ledger="POC Test Party", cash_ledger="Cash",
-			amount=100, narration=f"ERPNext Payment Entry {self.name}", remote_id=self.remote_id,
+			company=COMPANY,
+			date="2026-08-18",
+			party_ledger="POC Test Party",
+			cash_ledger="Cash",
+			amount=100,
+			narration=f"ERPNext Payment Entry {self.name}",
+			remote_id=self.remote_id,
 		)
 		self.log_name = get_or_create_log(
 			reference_doctype="Payment Entry",
@@ -92,7 +97,9 @@ class TestSyncEvents(IntegrationTestCase):
 		masterid = frappe.db.get_value("Tally Sync Log", self.log_name, "tally_masterid")
 		cancel_xml = build_voucher_cancel_xml(company=COMPANY, master_id=masterid, remote_id=self.remote_id)
 		queue_cancel_push(
-			reference_doctype="Payment Entry", reference_name=self.name, cancel_xml=cancel_xml,
+			reference_doctype="Payment Entry",
+			reference_name=self.name,
+			cancel_xml=cancel_xml,
 			payload={"operation": "cancel", "payment_entry": self.name},
 		)
 		process_sync_log(self.log_name, force=True)
@@ -115,8 +122,10 @@ class TestSyncEvents(IntegrationTestCase):
 
 		self.tally.drop_ledgers = set()
 		get_or_create_log(
-			reference_doctype="Payment Entry", reference_name=self.name,
-			payload={"payment_entry": self.name, "remote_id": self.remote_id}, request_xml=self.create_xml,
+			reference_doctype="Payment Entry",
+			reference_name=self.name,
+			payload={"payment_entry": self.name, "remote_id": self.remote_id},
+			request_xml=self.create_xml,
 		)
 		process_sync_log(self.log_name, force=True)
 		rows, _ = self.events()

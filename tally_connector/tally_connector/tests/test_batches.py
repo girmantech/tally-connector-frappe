@@ -30,7 +30,12 @@ SPIKES = Path(__file__).parent / "fixtures" / "batches"
 def voucher(**line):
 	base = dict(item_name="I", qty=5, unit="Nos", rate=100, amount=500, ledger="P")
 	return purchase_voucher(
-		date="2026-11-01", party_ledger="S", party_amount=500, bill_ref="B", narration="n", remote_id="R",
+		date="2026-11-01",
+		party_ledger="S",
+		party_amount=500,
+		bill_ref="B",
+		narration="n",
+		remote_id="R",
 		inventory_lines=[{**base, **line}],
 	)
 
@@ -49,7 +54,9 @@ class TestRender(IntegrationTestCase):
 		self.assertEqual(xml.count("<BATCHALLOCATIONS.LIST>"), 1)
 
 	def test_godown_from_the_line(self):
-		self.assertIn("<GODOWNNAME>Store &amp; 2</GODOWNNAME>", VR.render_import(voucher(godown="Store & 2"), "Co"))
+		self.assertIn(
+			"<GODOWNNAME>Store &amp; 2</GODOWNNAME>", VR.render_import(voucher(godown="Store & 2"), "Co")
+		)
 
 	def test_two_batches(self):
 		xml = VR.render_import(voucher(batches=TWO, godown="G2"), "Co")
@@ -87,18 +94,34 @@ class TestGodownResolve(IntegrationTestCase):
 			self.assertEqual(mapping.resolve_godown("W", "Co"), "G2")
 
 	def test_a_company_with_no_rows_stays_on_default(self):
-		with patch.object(mapping, "get_mapped_godown", return_value=""), patch("frappe.db.exists", return_value=None) as exists:
+		with (
+			patch.object(mapping, "get_mapped_godown", return_value=""),
+			patch("frappe.db.exists", return_value=None) as exists,
+		):
 			self.assertEqual(mapping.resolve_godown("W", "Co"), "")
 		self.assertEqual(exists.call_args.args[1], {"tally_company": "Co"})
 
 	def test_an_unmapped_warehouse_is_refused_once_mapping_started(self):
-		with patch.object(mapping, "get_mapped_godown", return_value=""), patch("frappe.db.exists", return_value="X"):
+		with (
+			patch.object(mapping, "get_mapped_godown", return_value=""),
+			patch("frappe.db.exists", return_value="X"),
+		):
 			with self.assertRaisesRegex(MappingError, "not mapped"):
 				mapping.resolve_godown("W", "Co")
 
 
 class TestRowBatches(IntegrationTestCase):
-	def run_it(self, row, update_stock=1, qty=5, amount=500, has_batch=1, entries=(), pr=None, dates=("2026-10-01", "2027-10-01")):
+	def run_it(
+		self,
+		row,
+		update_stock=1,
+		qty=5,
+		amount=500,
+		has_batch=1,
+		entries=(),
+		pr=None,
+		dates=("2026-10-01", "2027-10-01"),
+	):
 		row = frappe._dict({"idx": 1, "item_code": "I", **row})
 		pi = frappe._dict(update_stock=update_stock)
 
@@ -141,13 +164,18 @@ class TestRowBatches(IntegrationTestCase):
 
 	def test_rounding_goes_to_the_last_batch(self):
 		out = self.run_it(
-			{"serial_and_batch_bundle": "B1"}, qty=3, amount=100,
+			{"serial_and_batch_bundle": "B1"},
+			qty=3,
+			amount=100,
 			entries=[{"batch_no": "A", "qty": 1}, {"batch_no": "B", "qty": 1}, {"batch_no": "C", "qty": 1}],
 		)
 		self.assertEqual([b["amount"] for b in out], [33.33, 33.33, 33.34])
 
 	def test_the_same_batch_twice_is_one_line(self):
-		out = self.run_it({"serial_and_batch_bundle": "B1"}, entries=[{"batch_no": "A", "qty": 2}, {"batch_no": "A", "qty": 3}])
+		out = self.run_it(
+			{"serial_and_batch_bundle": "B1"},
+			entries=[{"batch_no": "A", "qty": 2}, {"batch_no": "A", "qty": 3}],
+		)
 		self.assertEqual([(b["batch"], b["qty"]) for b in out], [("A", 5)])
 
 	def test_batch_no_field(self):
@@ -175,7 +203,9 @@ class TestRowBatches(IntegrationTestCase):
 			self.run_it({"batch_no": "A"}, update_stock=0)
 
 	def test_part_of_a_one_batch_receipt_takes_that_batch(self):
-		out = self.run_it({"pr_detail": "PRI-1"}, update_stock=0, pr=("B1", None), entries=[{"batch_no": "A", "qty": 9}])
+		out = self.run_it(
+			{"pr_detail": "PRI-1"}, update_stock=0, pr=("B1", None), entries=[{"batch_no": "A", "qty": 9}]
+		)
 		self.assertEqual([(b["batch"], b["qty"], b["amount"]) for b in out], [("A", 5, 500)])
 
 	def test_part_of_a_receipt_row_with_only_a_batch_no(self):
@@ -186,14 +216,18 @@ class TestRowBatches(IntegrationTestCase):
 	def test_part_of_a_multi_batch_receipt_is_refused(self):
 		with self.assertRaisesRegex(MappingError, "multi-batch"):
 			self.run_it(
-				{"pr_detail": "PRI-1"}, update_stock=0, pr=("B1", None),
+				{"pr_detail": "PRI-1"},
+				update_stock=0,
+				pr=("B1", None),
 				entries=[{"batch_no": "A", "qty": 4}, {"batch_no": "B", "qty": 5}],
 			)
 
 	def test_billing_more_than_the_receipt_batch_is_refused(self):
 		# Rejected quantity billed: PR accepted 4 into the batch, the PI bills 5 (live, case D).
 		with self.assertRaisesRegex(MappingError, "add up to 4"):
-			self.run_it({"pr_detail": "PRI-1"}, update_stock=0, pr=("B1", None), entries=[{"batch_no": "A", "qty": 4}])
+			self.run_it(
+				{"pr_detail": "PRI-1"}, update_stock=0, pr=("B1", None), entries=[{"batch_no": "A", "qty": 4}]
+			)
 
 	def test_own_bundle_bigger_than_the_row_is_still_refused(self):
 		with self.assertRaisesRegex(MappingError, "add up to 9"):
@@ -223,7 +257,9 @@ class TestAcceptedQuantity(IntegrationTestCase):
 		self.get_all = get_all
 
 	def test_billing_the_rejected_quantity_is_refused(self):
-		with self.assertRaisesRegex(MappingError, "billed for 10.0 in all, but the Purchase Receipt accepted 8.0"):
+		with self.assertRaisesRegex(
+			MappingError, "billed for 10.0 in all, but the Purchase Receipt accepted 8.0"
+		):
 			self.check([10.0])
 
 	def test_exactly_the_accepted_quantity_passes(self):
@@ -250,11 +286,22 @@ class TestAcceptedQuantity(IntegrationTestCase):
 
 class TestPayloadWiring(IntegrationTestCase):
 	def build(self, godown="", batches=()):
-		row = frappe._dict(idx=1, item_code="I", stock_qty=5, base_net_amount=500, expense_account="A", warehouse="W")
+		row = frappe._dict(
+			idx=1, item_code="I", stock_qty=5, base_net_amount=500, expense_account="A", warehouse="W"
+		)
 		# Not a _dict: its .items is the dict method.
 		pi = SimpleNamespace(
-			name="PI-1", company="C", supplier="S", items=[row], base_rounded_total=500, base_grand_total=500,
-			remarks="", bill_no="", bill_date=None, posting_date="2026-11-01", update_stock=1,
+			name="PI-1",
+			company="C",
+			supplier="S",
+			items=[row],
+			base_rounded_total=500,
+			base_grand_total=500,
+			remarks="",
+			bill_no="",
+			bill_date=None,
+			posting_date="2026-11-01",
+			update_stock=1,
 			get=lambda key: None,
 		)
 		real_cached = frappe.get_cached_value
@@ -270,10 +317,16 @@ class TestPayloadWiring(IntegrationTestCase):
 			patch.object(PI, "_queue_missing_masters", return_value=[]),
 			patch.object(PI, "_row_batches", return_value=list(batches)),
 			patch("tally_connector.tally_connector.sync.payment_entry.assert_company_mapped"),
-			patch("tally_connector.tally_connector.sync.mapping.resolve_mapped_ledgers", return_value={("Account", "A"): "L"}),
+			patch(
+				"tally_connector.tally_connector.sync.mapping.resolve_mapped_ledgers",
+				return_value={("Account", "A"): "L"},
+			),
 			patch("tally_connector.tally_connector.sync.mapping.resolve_godown", return_value=godown),
 			patch("tally_connector.tally_connector.sync.masters.resolve_party_ledger_name", return_value="S"),
-			patch("tally_connector.tally_connector.sync.stock_masters.resolve_stock_item", return_value=("I", "Nos")),
+			patch(
+				"tally_connector.tally_connector.sync.stock_masters.resolve_stock_item",
+				return_value=("I", "Nos"),
+			),
 		]
 		for p in stubs:
 			p.start()
@@ -342,8 +395,17 @@ class TestReadBack(IntegrationTestCase):
 		xml = (SPIKES / "s5_no_batch_name_export_response.xml").read_text()
 		found = R.shape_from_export(xml, "96")
 		self.assertEqual(next(iter(found.batch_totals))[1], "Primary Batch")
-		sent = R.VoucherShape(party=found.party, voucher_type=found.voucher_type, ledger_totals=found.ledger_totals, stock_lines=found.stock_lines)
-		sent.batch_totals = {(next(iter(found.batch_totals))[0], "LOT-X", "Main Location"): next(iter(found.batch_totals.values()))}
+		sent = R.VoucherShape(
+			party=found.party,
+			voucher_type=found.voucher_type,
+			ledger_totals=found.ledger_totals,
+			stock_lines=found.stock_lines,
+		)
+		sent.batch_totals = {
+			(next(iter(found.batch_totals))[0], "LOT-X", "Main Location"): next(
+				iter(found.batch_totals.values())
+			)
+		}
 		diffs = R.compare(sent, found)
 		self.assertEqual(len(diffs), 2)
 		self.assertIn("LOT-X", diffs[0] + diffs[1])

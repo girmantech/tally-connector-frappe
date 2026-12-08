@@ -19,7 +19,9 @@ class TallyTaxLedgerMap(Document):
 		self.tally_ledger_name = (self.tally_ledger_name or "").strip()
 		self.gst_rate = flt(self.gst_rate, RATE_PRECISION)
 		if self.gst_rate <= 0:
-			frappe.throw(_("GST Rate must be above zero. A ledger for every rate belongs in Tally Ledger Map."))
+			frappe.throw(
+				_("GST Rate must be above zero. A ledger for every rate belongs in Tally Ledger Map.")
+			)
 		self.unique_key = make_unique_key(self.tally_company, self.account, f"{self.gst_rate:g}")
 		ledger = frappe.db.get_value(
 			"Tally Ledger",
@@ -29,9 +31,9 @@ class TallyTaxLedgerMap(Document):
 		)
 		if not ledger:
 			frappe.throw(
-				_("Tally ledger '{0}' is not in the mirror for {1}. Check the spelling, or run Discover Ledgers.").format(
-					self.tally_ledger_name, self.tally_company
-				)
+				_(
+					"Tally ledger '{0}' is not in the mirror for {1}. Check the spelling, or run Discover Ledgers."
+				).format(self.tally_ledger_name, self.tally_company)
 			)
 		if (ledger.tax_type or "").upper() != "GST":
 			frappe.throw(_("Tally ledger '{0}' is not a GST duty ledger.").format(self.tally_ledger_name))

@@ -41,7 +41,11 @@ class WidgetAdapter(D.DocumentAdapter):
 		if doc.get("gap"):
 			raise MappingError("gap")
 		voucher = TallyVoucher(
-			"Journal", "2026-11-01", "n", "A", view=ACCOUNTING_VIEW,
+			"Journal",
+			"2026-11-01",
+			"n",
+			"A",
+			view=ACCOUNTING_VIEW,
 			ledger_lines=(LedgerLine("A", 5, is_party=True), LedgerLine("B", -5)),
 		)
 		return D.Built({"company": settings.tally_company, "remote_id": "R"}, voucher)
@@ -92,7 +96,9 @@ class TestEngine(IntegrationTestCase):
 		self.assertEqual((kwargs["doctype"], kwargs["name"]), (DOCTYPE, self.name))
 
 		D.run_sync_job(DOCTYPE, self.name)
-		log = frappe.get_all("Tally Sync Log", filters={"reference_name": self.name}, fields=["status", "request_xml"])[0]
+		log = frappe.get_all(
+			"Tally Sync Log", filters={"reference_name": self.name}, fields=["status", "request_xml"]
+		)[0]
 		self.assertEqual(log.status, "Pending")
 		self.assertIn('VCHTYPE="Journal"', log.request_xml)
 		self.assertEqual(WidgetAdapter.calls, ["before_sync"])
@@ -110,7 +116,9 @@ class TestEngine(IntegrationTestCase):
 			"Tally Sync Log", {"reference_name": self.name}, {"status": "Synced", "tally_masterid": "7"}
 		)
 		D.cancel_document(DOCTYPE, self.name)
-		row = frappe.get_all("Tally Sync Log", filters={"reference_name": self.name}, fields=["payload", "request_xml"])[0]
+		row = frappe.get_all(
+			"Tally Sync Log", filters={"reference_name": self.name}, fields=["payload", "request_xml"]
+		)[0]
 		self.assertEqual(frappe.parse_json(row.payload)["widget"], self.name)
 		self.assertIn('VCHTYPE="Journal" ACTION="Cancel"', row.request_xml)
 

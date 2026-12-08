@@ -180,7 +180,9 @@ def forex_amount(debit: float, foreign: float, currency: str, *, base: str, view
 	return f"{sign}{abs(float(foreign)):.2f} {currency} @ {base} {rate_text}/ {currency} = {sign}{base} {rupees.lstrip('-')}"
 
 
-def forex_rate(rupees_per_unit: float, foreign_per_unit: float, currency: str, *, base: str, unit: str) -> str:
+def forex_rate(
+	rupees_per_unit: float, foreign_per_unit: float, currency: str, *, base: str, unit: str
+) -> str:
 	"""RATE of a foreign currency stock line: "10.00 $ = ₹ 900.00/Nos"."""
 	return f"{abs(foreign_per_unit):.2f} {currency} = {base} {abs(rupees_per_unit):.2f}/{unit}"
 

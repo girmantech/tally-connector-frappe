@@ -195,7 +195,6 @@ def discover_tally_masters():
 		return
 	from tally_connector.tally_connector.sync.discovery import run_discovery
 
-
 	def discover():
 		try:
 			run_discovery(settings)

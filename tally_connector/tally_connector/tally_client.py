@@ -379,7 +379,9 @@ class TallyClient:
 					f"Loaded companies: {', '.join(loaded)}."
 				)
 			else:
-				result.error = f"Connected, but no companies are loaded in Tally (expected '{expected_company}')."
+				result.error = (
+					f"Connected, but no companies are loaded in Tally (expected '{expected_company}')."
+				)
 			result.error_kind = ERROR_PERMANENT
 			return result
 

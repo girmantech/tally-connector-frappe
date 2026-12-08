@@ -4,9 +4,21 @@
 frappe.ui.form.on("Tally Settings", {
 	refresh(frm) {
 		if (!frm.is_new()) {
-			frm.add_custom_button(__("Download Mapping CSV"), () => open_mapping_csv(), __("Tally"));
-			frm.add_custom_button(__("Import Mapping CSV"), () => prompt_mapping_csv_import(), __("Tally"));
-			frm.add_custom_button(__("Pull Payments from Tally"), () => pull_tally_payments(), __("Tally"));
+			frm.add_custom_button(
+				__("Download Mapping CSV"),
+				() => open_mapping_csv(),
+				__("Tally")
+			);
+			frm.add_custom_button(
+				__("Import Mapping CSV"),
+				() => prompt_mapping_csv_import(),
+				__("Tally")
+			);
+			frm.add_custom_button(
+				__("Pull Payments from Tally"),
+				() => pull_tally_payments(),
+				__("Tally")
+			);
 		}
 	},
 	fetch_tally_companies(frm) {
@@ -174,10 +186,11 @@ function prompt_mapping_csv_import() {
 					if (r.message) {
 						frappe.show_alert(
 							{
-								message: __(
-									"Import: {0} mapped, {1} conflict, {2} skipped",
-									[r.message.mapped || 0, r.message.conflict || 0, r.message.skipped || 0]
-								),
+								message: __("Import: {0} mapped, {1} conflict, {2} skipped", [
+									r.message.mapped || 0,
+									r.message.conflict || 0,
+									r.message.skipped || 0,
+								]),
 								indicator: "blue",
 							},
 							8
@@ -198,7 +211,9 @@ function show_godown_result(godowns) {
 		title: __("Warehouses without a Tally godown"),
 		indicator: "orange",
 		message:
-			__("Vouchers from these warehouses will be refused until they are mapped in Tally Godown Map:") +
+			__(
+				"Vouchers from these warehouses will be refused until they are mapped in Tally Godown Map:"
+			) +
 			"<br><br>" +
 			godowns.unmatched.map((w) => frappe.utils.escape_html(w)).join("<br>"),
 	});
@@ -212,6 +227,11 @@ const TALLY_RULE_DIRECTIONS = {
 frappe.ui.form.on("Tally Sync Rule", {
 	document(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
-		frappe.model.set_value(cdt, cdn, "direction", TALLY_RULE_DIRECTIONS[row.document] || "ERPNext to Tally");
+		frappe.model.set_value(
+			cdt,
+			cdn,
+			"direction",
+			TALLY_RULE_DIRECTIONS[row.document] || "ERPNext to Tally"
+		);
 	},
 });

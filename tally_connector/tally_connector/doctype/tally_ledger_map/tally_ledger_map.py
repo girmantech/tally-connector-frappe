@@ -36,9 +36,9 @@ class TallyLedgerMap(Document):
 		)
 		if taken and taken.name != self.name:
 			frappe.throw(
-				_(
-					"Tally ledger '{0}' is already mapped to {1} {2}."
-				).format(self.tally_ledger_name, taken.erp_doctype, taken.erp_name)
+				_("Tally ledger '{0}' is already mapped to {1} {2}.").format(
+					self.tally_ledger_name, taken.erp_doctype, taken.erp_name
+				)
 			)
 
 	def _copy_observed_parent(self):

@@ -42,28 +42,58 @@ class TestDirections(IntegrationTestCase):
 		return {r.document: r.direction for r in settings.sync_rules}
 
 	def test_every_document_gets_its_one_direction_whatever_is_asked(self):
-		asked = [{"document": d, "direction": "Tally to ERPNext" if w == "ERPNext to Tally" else "ERPNext to Tally", "enabled": 1}
-			for d, w in FIXED_DIRECTIONS.items()]
+		asked = [
+			{
+				"document": d,
+				"direction": "Tally to ERPNext" if w == "ERPNext to Tally" else "ERPNext to Tally",
+				"enabled": 1,
+			}
+			for d, w in FIXED_DIRECTIONS.items()
+		]
 		self.assertEqual(self.save(asked), FIXED_DIRECTIONS)
 
 	def test_payments_come_from_tally_and_masters_and_invoices_go_to_it(self):
-		got = self.save([{"document": d, "enabled": 1} for d in ("Payment Entry (Pay)", "Payment Entry (Receive)", "Supplier", "Sales Invoice")])
-		self.assertEqual(got, {"Payment Entry (Pay)": "Tally to ERPNext", "Payment Entry (Receive)": "Tally to ERPNext",
-			"Supplier": "ERPNext to Tally", "Sales Invoice": "ERPNext to Tally"})
+		got = self.save(
+			[
+				{"document": d, "enabled": 1}
+				for d in ("Payment Entry (Pay)", "Payment Entry (Receive)", "Supplier", "Sales Invoice")
+			]
+		)
+		self.assertEqual(
+			got,
+			{
+				"Payment Entry (Pay)": "Tally to ERPNext",
+				"Payment Entry (Receive)": "Tally to ERPNext",
+				"Supplier": "ERPNext to Tally",
+				"Sales Invoice": "ERPNext to Tally",
+			},
+		)
 
 	def test_a_payment_rule_cannot_carry_a_voucher_type(self):
 		with self.assertRaises(frappe.ValidationError):
-			self.save([{"document": "Payment Entry (Pay)", "enabled": 1, "tally_voucher_type": "Bank Payment"}])
+			self.save(
+				[{"document": "Payment Entry (Pay)", "enabled": 1, "tally_voucher_type": "Bank Payment"}]
+			)
 
 	def test_the_migrate_patch_puts_existing_rows_right(self):
 		from tally_connector.patches.v1_0 import fix_sync_rule_directions
 
 		self.save([{"document": "Payment Entry (Pay)", "enabled": 1}, {"document": "Supplier", "enabled": 1}])
-		frappe.db.sql("update `tabTally Sync Rule` set direction = 'ERPNext to Tally' where parent = 'Tally Settings' and document = 'Payment Entry (Pay)'")
-		frappe.db.sql("update `tabTally Sync Rule` set direction = 'Tally to ERPNext' where parent = 'Tally Settings' and document = 'Supplier'")
+		frappe.db.sql(
+			"update `tabTally Sync Rule` set direction = 'ERPNext to Tally' where parent = 'Tally Settings' and document = 'Payment Entry (Pay)'"
+		)
+		frappe.db.sql(
+			"update `tabTally Sync Rule` set direction = 'Tally to ERPNext' where parent = 'Tally Settings' and document = 'Supplier'"
+		)
 		fix_sync_rule_directions.execute()
-		rows = dict(frappe.db.sql("select document, direction from `tabTally Sync Rule` where parent = 'Tally Settings'"))
-		self.assertEqual((rows["Payment Entry (Pay)"], rows["Supplier"]), ("Tally to ERPNext", "ERPNext to Tally"))
+		rows = dict(
+			frappe.db.sql(
+				"select document, direction from `tabTally Sync Rule` where parent = 'Tally Settings'"
+			)
+		)
+		self.assertEqual(
+			(rows["Payment Entry (Pay)"], rows["Supplier"]), ("Tally to ERPNext", "ERPNext to Tally")
+		)
 
 
 class TestCompanyCheckBeforeAPush(IntegrationTestCase):
@@ -84,15 +114,33 @@ class TestCompanyCheckBeforeAPush(IntegrationTestCase):
 		self.addCleanup(circuit.close_circuit)
 		self.addCleanup(frappe.db.rollback)
 		settings = frappe.get_single("Tally Settings")
-		settings.enabled, settings.tally_company, settings.tally_base_url = 1, COMPANY, "http://127.0.0.1:9000"
+		settings.enabled, settings.tally_company, settings.tally_base_url = (
+			1,
+			COMPANY,
+			"http://127.0.0.1:9000",
+		)
 		settings.save(ignore_permissions=True)
 		name = f"ACC-PAY-CC-{frappe.generate_hash(length=6)}"
-		self.log = frappe.get_doc({
-			"doctype": "Tally Sync Log", "reference_doctype": "Payment Entry", "reference_name": name,
-			"direction": "ERPNext to Tally", "status": "Pending", "attempts": 0, "payload": "{}",
-			"request_xml": build_payment_voucher_xml(company=COMPANY, date="2026-08-18", party_ledger="P", cash_ledger="Cash",
-				amount=10, narration=name, remote_id=make_remote_id(COMPANY, name)),
-		}).insert(ignore_permissions=True, ignore_links=True)
+		self.log = frappe.get_doc(
+			{
+				"doctype": "Tally Sync Log",
+				"reference_doctype": "Payment Entry",
+				"reference_name": name,
+				"direction": "ERPNext to Tally",
+				"status": "Pending",
+				"attempts": 0,
+				"payload": "{}",
+				"request_xml": build_payment_voucher_xml(
+					company=COMPANY,
+					date="2026-08-18",
+					party_ledger="P",
+					cash_ledger="Cash",
+					amount=10,
+					narration=name,
+					remote_id=make_remote_id(COMPANY, name),
+				),
+			}
+		).insert(ignore_permissions=True, ignore_links=True)
 
 	def sent(self):
 		return [r["body"] for r in self.tally.requests]
@@ -132,7 +180,11 @@ class TestCompanyCheckElsewhere(IntegrationTestCase):
 		p.start()
 		self.addCleanup(p.stop)
 		settings = frappe.get_single("Tally Settings")
-		settings.enabled, settings.tally_company, settings.tally_base_url = 1, COMPANY, "http://127.0.0.1:9000"
+		settings.enabled, settings.tally_company, settings.tally_base_url = (
+			1,
+			COMPANY,
+			"http://127.0.0.1:9000",
+		)
 		settings.save(ignore_permissions=True)
 
 	def test_discovery_stops_before_naming_the_company(self):
@@ -156,10 +208,18 @@ class TestCompanyCheckElsewhere(IntegrationTestCase):
 class TestLegacySettingsAreGone(IntegrationTestCase):
 	def test_the_fields_are_gone(self):
 		meta = frappe.get_meta("Tally Settings")
-		for field in ("connection_mode", "host", "port", "tunnel_auth_header_name_2", "tunnel_auth_header_value_2"):
+		for field in (
+			"connection_mode",
+			"host",
+			"port",
+			"tunnel_auth_header_name_2",
+			"tunnel_auth_header_value_2",
+		):
 			self.assertFalse(meta.has_field(field), field)
 
 	def test_one_custom_header_is_sent(self):
-		settings = frappe._dict(auth_type="Custom Header", tunnel_auth_header_name="X-Key", tunnel_auth_header_name_2="X-Old")
+		settings = frappe._dict(
+			auth_type="Custom Header", tunnel_auth_header_name="X-Key", tunnel_auth_header_name_2="X-Old"
+		)
 		with patch("tally_connector.tally_connector.tally_client._get_password_field", lambda s, f: "secret"):
 			self.assertEqual(build_auth_headers_from_settings(settings), {"X-Key": "secret"})

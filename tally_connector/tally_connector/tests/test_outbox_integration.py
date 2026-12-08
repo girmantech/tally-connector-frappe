@@ -262,9 +262,7 @@ class IntegrationTestTallyOutbox(IntegrationTestCase):
 	def test_cancel_payment_entry_queues_on_existing_log(self):
 		log = self._insert_log(pe_name=self.pe_name, xml=_payment_xml(self.pe_name))
 		process_sync_log(log.name)
-		with patch(
-			"tally_connector.tally_connector.sync.documents.enqueue_process_sync_log"
-		) as enq:
+		with patch("tally_connector.tally_connector.sync.documents.enqueue_process_sync_log") as enq:
 			result = cancel_payment_entry(self.pe_name, trigger="manual")
 		self.assertTrue(result.get("ok"), result)
 		self.assertEqual(result.get("log_name"), log.name)

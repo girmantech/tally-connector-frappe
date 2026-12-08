@@ -142,7 +142,11 @@ def retry_sync_log(name: str):
 	# A retry posts the document itself, or creates a Payment Entry from Tally: the user must be allowed that too.
 	if log.direction == "Tally to ERPNext":
 		frappe.has_permission("Payment Entry", "create", throw=True)
-	elif log.reference_doctype and log.reference_name and frappe.db.exists(log.reference_doctype, log.reference_name):
+	elif (
+		log.reference_doctype
+		and log.reference_name
+		and frappe.db.exists(log.reference_doctype, log.reference_name)
+	):
 		frappe.get_doc(log.reference_doctype, log.reference_name).check_permission("write")
 	if log.status == "Synced" and tally_ref(log):
 		return {
@@ -218,7 +222,11 @@ def pull_tally_payments(from_date: str | None = None):
 	from tally_connector.tally_connector.sync.payment_inbound import PAY, SIDES, pull_payments
 
 	settings = get_settings()
-	sides = [side for side, config in SIDES.items() if is_rule_enabled(config.rule, DIRECTION_TALLY_TO_ERP, settings)]
+	sides = [
+		side
+		for side, config in SIDES.items()
+		if is_rule_enabled(config.rule, DIRECTION_TALLY_TO_ERP, settings)
+	]
 	if not sides:
 		# The Payment pull says which rule to add, as it always did.
 		sides = [PAY]
@@ -227,7 +235,10 @@ def pull_tally_payments(from_date: str | None = None):
 		results = [pull_payments(trigger="manual", from_date=from_date or None, side=side) for side in sides]
 		if len(results) == 1:
 			return results[0]
-		merged = {"ok": all(r.get("ok") for r in results), "message": " | ".join(r.get("message") or "" for r in results)}
+		merged = {
+			"ok": all(r.get("ok") for r in results),
+			"message": " | ".join(r.get("message") or "" for r in results),
+		}
 		for key in ("created", "failed", "skipped", "out_of_window", "deleted"):
 			merged[key] = sum(r.get(key) or 0 for r in results)
 		return merged

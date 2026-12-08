@@ -35,9 +35,7 @@ class IntegrationTestMastersLifecycle(IntegrationTestCase):
 		disable_connector()
 
 	def _new_supplier(self):
-		return create_supplier(
-			supplier_name=frappe.generate_hash(length=10), without_supplier_group=True
-		)
+		return create_supplier(supplier_name=frappe.generate_hash(length=10), without_supplier_group=True)
 
 	def test_insert_queues_create_and_reaches_synced(self):
 		supplier = self._new_supplier()

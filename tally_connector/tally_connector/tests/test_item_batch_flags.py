@@ -57,7 +57,11 @@ class TestXml(IntegrationTestCase):
 
 class TestPayload(IntegrationTestCase):
 	def setUp(self):
-		for name, value in (("_item_base_unit", "Nos"), ("_stock_group_tally_name", "G"), ("_queue_item_dependencies", [])):
+		for name, value in (
+			("_item_base_unit", "Nos"),
+			("_stock_group_tally_name", "G"),
+			("_queue_item_dependencies", []),
+		):
 			p = patch.object(M, name, return_value=value)
 			p.start()
 			self.addCleanup(p.stop)
@@ -65,9 +69,18 @@ class TestPayload(IntegrationTestCase):
 	def build(self, doc, prev=None):
 		if prev is None:
 			return M.build_item_payload(doc, SETTINGS)
-		stored = {"item_name": "I", "parent": "G", "base_unit": "Nos", "gst_hsn_code": "", "operation": "create", **prev}
+		stored = {
+			"item_name": "I",
+			"parent": "G",
+			"base_unit": "Nos",
+			"gst_hsn_code": "",
+			"operation": "create",
+			**prev,
+		}
 		with patch.object(M, "_stored_payload", return_value=stored):
-			return M.build_item_payload(doc, SETTINGS, existing_log=frappe._dict(tally_guid="5", status="Synced"))
+			return M.build_item_payload(
+				doc, SETTINGS, existing_log=frappe._dict(tally_guid="5", status="Synced")
+			)
 
 	def test_create_without_batches_has_no_keys(self):
 		payload = self.build(item())
@@ -92,7 +105,9 @@ class TestPayload(IntegrationTestCase):
 		self.assertEqual(payload["has_batch_no"], 1)
 
 	def test_a_synced_item_that_gains_expiry_is_altered(self):
-		payload = self.build(item(has_batch_no=1, has_expiry_date=1), prev={"has_batch_no": 1, "has_expiry_date": 0})
+		payload = self.build(
+			item(has_batch_no=1, has_expiry_date=1), prev={"has_batch_no": 1, "has_expiry_date": 0}
+		)
 		self.assertEqual((payload["operation"], payload["has_expiry_date"]), ("alter", 1))
 
 	def test_a_synced_item_with_the_same_flags_is_not_pushed(self):

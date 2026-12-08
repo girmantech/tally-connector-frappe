@@ -19,7 +19,9 @@ def execute(filters=None):
 	view = "Bill" if filters.view == "Bill" else "Party"
 	tolerance = abs(flt(filters.tolerance if filters.tolerance not in (None, "") else 1))
 	try:
-		rows = BC.compare(filters.company, as_on, party_types, view, tolerance, (filters.tally_ledger or "").strip())
+		rows = BC.compare(
+			filters.company, as_on, party_types, view, tolerance, (filters.tally_ledger or "").strip()
+		)
 	except BC.TallyUnavailable as exc:
 		frappe.throw(str(exc), title=_("Tally did not answer"))
 	if filters.only_differences:
@@ -30,18 +32,33 @@ def execute(filters=None):
 
 def _party_dict(row):
 	return {
-		"party_type": row.party_type, "tally_ledger": row.tally_ledger, "erp_parties": ", ".join(row.erp_parties),
-		"tally_balance": row.tally_balance, "erp_balance": row.erp_balance, "difference": row.difference,
-		"currency_symbol": row.currency, "tally_foreign": row.tally_foreign, "erp_foreign": row.erp_foreign,
-		"status": row.status, "note": row.note,
+		"party_type": row.party_type,
+		"tally_ledger": row.tally_ledger,
+		"erp_parties": ", ".join(row.erp_parties),
+		"tally_balance": row.tally_balance,
+		"erp_balance": row.erp_balance,
+		"difference": row.difference,
+		"currency_symbol": row.currency,
+		"tally_foreign": row.tally_foreign,
+		"erp_foreign": row.erp_foreign,
+		"status": row.status,
+		"note": row.note,
 	}
 
 
 def _bill_dict(row):
 	return {
-		"party_type": row.party_type, "tally_ledger": row.tally_ledger, "bill": row.bill, "bill_date": row.bill_date or None,
-		"tally_balance": row.tally_balance, "erp_voucher_type": row.erp_voucher_type, "erp_voucher": row.erp_voucher,
-		"erp_party": row.erp_party, "erp_balance": row.erp_balance, "difference": row.difference, "status": row.status,
+		"party_type": row.party_type,
+		"tally_ledger": row.tally_ledger,
+		"bill": row.bill,
+		"bill_date": row.bill_date or None,
+		"tally_balance": row.tally_balance,
+		"erp_voucher_type": row.erp_voucher_type,
+		"erp_voucher": row.erp_voucher,
+		"erp_party": row.erp_party,
+		"erp_balance": row.erp_balance,
+		"difference": row.difference,
+		"status": row.status,
 		"paired_by": row.paired_by,
 	}
 
@@ -74,8 +91,20 @@ def _bill_columns():
 		{"fieldname": "bill", "label": _("Tally Bill"), "fieldtype": "Data", "width": 160},
 		{"fieldname": "bill_date", "label": _("Bill Date"), "fieldtype": "Date", "width": 100},
 		_money("tally_balance", _("Tally Outstanding (Dr +)")),
-		{"fieldname": "erp_voucher_type", "label": _("ERPNext Document Type"), "fieldtype": "Link", "options": "DocType", "width": 140},
-		{"fieldname": "erp_voucher", "label": _("ERPNext Document"), "fieldtype": "Dynamic Link", "options": "erp_voucher_type", "width": 170},
+		{
+			"fieldname": "erp_voucher_type",
+			"label": _("ERPNext Document Type"),
+			"fieldtype": "Link",
+			"options": "DocType",
+			"width": 140,
+		},
+		{
+			"fieldname": "erp_voucher",
+			"label": _("ERPNext Document"),
+			"fieldtype": "Dynamic Link",
+			"options": "erp_voucher_type",
+			"width": 170,
+		},
 		{"fieldname": "erp_party", "label": _("ERPNext Party"), "fieldtype": "Data", "width": 180},
 		_money("erp_balance", _("ERPNext Outstanding (Dr +)")),
 		_money("difference", _("Difference")),
@@ -84,9 +113,21 @@ def _bill_columns():
 
 
 def _summary(rows, view):
-	counts = {status: sum(1 for r in rows if r.status == status) for status in (BC.MATCH, BC.DIFFERENT, BC.ONLY_TALLY, BC.ONLY_ERPNEXT)}
+	counts = {
+		status: sum(1 for r in rows if r.status == status)
+		for status in (BC.MATCH, BC.DIFFERENT, BC.ONLY_TALLY, BC.ONLY_ERPNEXT)
+	}
 	indicator = {BC.MATCH: "Green", BC.DIFFERENT: "Red", BC.ONLY_TALLY: "Orange", BC.ONLY_ERPNEXT: "Orange"}
-	out = [{"value": n, "label": _(status), "indicator": indicator[status], "datatype": "Int"} for status, n in counts.items()]
-	out.append({"value": flt(sum(r.difference for r in rows), 2), "label": _("Total Difference"), "datatype": "Currency",
-		"indicator": "Green" if abs(sum(r.difference for r in rows)) < 1 else "Red"})
+	out = [
+		{"value": n, "label": _(status), "indicator": indicator[status], "datatype": "Int"}
+		for status, n in counts.items()
+	]
+	out.append(
+		{
+			"value": flt(sum(r.difference for r in rows), 2),
+			"label": _("Total Difference"),
+			"datatype": "Currency",
+			"indicator": "Green" if abs(sum(r.difference for r in rows)) < 1 else "Red",
+		}
+	)
 	return out

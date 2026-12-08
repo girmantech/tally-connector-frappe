@@ -46,9 +46,22 @@ def configure_settings(**overrides) -> "frappe.Document":
 	# path is still the engine's reference voucher in many tests, so a test that asks for it gets the row
 	# written as asked. Production cannot reach this state.
 	for row in settings.sync_rules:
-		asked = next((r for r in (overrides.get("sync_rules") or [{"document": d, "direction": "ERPNext to Tally"} for d in DEFAULT_TEST_SYNC_RULES])
-			if (r.get("document") if isinstance(r, dict) else r.document) == row.document), None)
-		wanted = (asked.get("direction") if isinstance(asked, dict) else getattr(asked, "direction", None)) if asked else None
+		asked = next(
+			(
+				r
+				for r in (
+					overrides.get("sync_rules")
+					or [{"document": d, "direction": "ERPNext to Tally"} for d in DEFAULT_TEST_SYNC_RULES]
+				)
+				if (r.get("document") if isinstance(r, dict) else r.document) == row.document
+			),
+			None,
+		)
+		wanted = (
+			(asked.get("direction") if isinstance(asked, dict) else getattr(asked, "direction", None))
+			if asked
+			else None
+		)
 		if row.document == "Payment Entry (Pay)" and wanted == "ERPNext to Tally" and row.direction != wanted:
 			frappe.db.set_value("Tally Sync Rule", row.name, "direction", wanted, update_modified=False)
 			row.direction = wanted
@@ -131,7 +144,9 @@ def mock_tally_responses(*responses: TallyResponse):
 	"""
 	calls: list[str] = []
 	iterator = iter(responses)
-	last = responses[-1] if responses else TallyResponse(ok=False, raw="", error="No mocked response configured")
+	last = (
+		responses[-1] if responses else TallyResponse(ok=False, raw="", error="No mocked response configured")
+	)
 
 	def _fake_post_xml(self, xml, timeout=None):
 		lookup = _answer_master_lookup(xml)
@@ -170,7 +185,9 @@ def _answer_master_lookup(xml: str):
 			"</COLLECTION></DATA></BODY></ENVELOPE>"
 		)
 	if "<ID>ERPNextGSTINLookup</ID>" in xml:
-		return parse_tally_response("<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>")
+		return parse_tally_response(
+			"<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>"
+		)
 	return None
 
 

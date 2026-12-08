@@ -13,12 +13,19 @@ VOUCHER_DOCUMENTS = ("Purchase Invoice", "Debit Note", "Sales Invoice", "Credit 
 # Each document moves one way only: masters and invoices are ERPNext's, payments are Tally's. A
 # direction is offered as a choice only once both ways are built and proven for a document.
 FIXED_DIRECTIONS = {
-	**dict.fromkeys(("Supplier", "Customer", "Item Group", "UOM", "Item", *VOUCHER_DOCUMENTS), "ERPNext to Tally"),
+	**dict.fromkeys(
+		("Supplier", "Customer", "Item Group", "UOM", "Item", *VOUCHER_DOCUMENTS), "ERPNext to Tally"
+	),
 	**dict.fromkeys(INBOUND_DOCUMENTS, "Tally to ERPNext"),
 }
 # Documents whose Sync Rule can choose the voucher number and Reference No., with Tally's own
 # type for each and whether the connector sends a number when the rule leaves it blank.
-NUMBERED_DOCUMENTS = {"Purchase Invoice": ("Purchase", False), "Debit Note": ("Debit Note", True), "Sales Invoice": ("Sales", True), "Credit Note": ("Credit Note", True)}
+NUMBERED_DOCUMENTS = {
+	"Purchase Invoice": ("Purchase", False),
+	"Debit Note": ("Debit Note", True),
+	"Sales Invoice": ("Sales", True),
+	"Credit Note": ("Credit Note", True),
+}
 SUPPLIER_BILL_DOCUMENTS = ("Purchase Invoice", "Debit Note")
 NUMBER_BY_TALLY = "Tally numbers it"
 FROM_SUPPLIER_BILL = "Supplier bill number"
@@ -109,9 +116,13 @@ class TallySettings(Document):
 			if (self.auth_type or "Custom Header") == "Basic Auth":
 				has_auth = bool(self.basic_auth_username and self._has_password("basic_auth_password"))
 				if not has_auth:
-					frappe.throw(_("Tunnel edge auth is required for public HTTPS URLs. Set a Username and Password."))
+					frappe.throw(
+						_("Tunnel edge auth is required for public HTTPS URLs. Set a Username and Password.")
+					)
 			else:
-				has_auth = bool(self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value"))
+				has_auth = bool(
+					self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value")
+				)
 				if not has_auth:
 					frappe.throw(
 						_(
@@ -165,13 +176,19 @@ class TallySettings(Document):
 		Tally's behaviour is not the same everywhere. Uses the voucher types Discover Ledgers read.
 		"""
 		companies = {(self.tally_company or "").strip()} | {
-			(row.tally_company or "").strip() for row in self.get("tally_companies") or [] if row.get("tally_company")
+			(row.tally_company or "").strip()
+			for row in self.get("tally_companies") or []
+			if row.get("tally_company")
 		}
 		companies.discard("")
 		if not companies or not frappe.db.exists("DocType", "Tally Voucher Type"):
 			return
 		for row in self.get("sync_rules") or []:
-			if not row.enabled or row.direction != "ERPNext to Tally" or row.document not in NUMBERED_DOCUMENTS:
+			if (
+				not row.enabled
+				or row.direction != "ERPNext to Tally"
+				or row.document not in NUMBERED_DOCUMENTS
+			):
 				continue
 			standard, sends_number = NUMBERED_DOCUMENTS[row.document]
 			choice = (row.get("voucher_number") or "").strip()
@@ -204,17 +221,21 @@ class TallySettings(Document):
 			self.set(fieldname, name)
 			if not name or not self.has_value_changed(fieldname):
 				continue
-			if not frappe.db.exists("Tally Group", {"tally_company": company, "group_name": name, "is_present": 1}):
+			if not frappe.db.exists(
+				"Tally Group", {"tally_company": company, "group_name": name, "is_present": 1}
+			):
 				frappe.throw(
-					_("Tally group '{0}' ({1}) is not in the mirror for {2}. Check the spelling, or run Discover Ledgers.").format(
-						name, _(self.meta.get_label(fieldname)), company
-					)
+					_(
+						"Tally group '{0}' ({1}) is not in the mirror for {2}. Check the spelling, or run Discover Ledgers."
+					).format(name, _(self.meta.get_label(fieldname)), company)
 				)
 
 	def _validate_master_creation(self):
 		from tally_connector.tally_connector.sync.master_links import CREATE_FROM_DATE
 
-		if (self.get("create_missing_masters") or "") == CREATE_FROM_DATE and not self.get("create_masters_from"):
+		if (self.get("create_missing_masters") or "") == CREATE_FROM_DATE and not self.get(
+			"create_masters_from"
+		):
 			frappe.throw(_("Set Create Masters Made From, or choose another Create Missing Masters option."))
 
 	def _validate_company_map_rows(self):
@@ -231,14 +252,18 @@ class TallySettings(Document):
 				if erp_name in seen_erp:
 					frappe.throw(_("ERPNext company '{0}' is mapped more than once.").format(erp_name))
 				seen_erp.add(erp_name)
-		enabled = [row for row in self.get("tally_companies") or [] if cint(row.enabled) and (row.tally_company or "").strip()]
+		enabled = [
+			row
+			for row in self.get("tally_companies") or []
+			if cint(row.enabled) and (row.tally_company or "").strip()
+		]
 		if len(enabled) > 1:
 			for row in enabled:
 				if not (row.erpnext_company or "").strip():
 					frappe.throw(
-						_("With more than one enabled company, each needs an ERPNext Company: {0} has none.").format(
-							row.tally_company
-						)
+						_(
+							"With more than one enabled company, each needs an ERPNext Company: {0} has none."
+						).format(row.tally_company)
 					)
 
 	def _sync_legacy_company_fields(self):
@@ -260,7 +285,11 @@ class TallySettings(Document):
 	def _pick_legacy_company_row(self):
 		rows = list(self.get("tally_companies") or [])
 		for row in rows:
-			if cint(row.enabled) and (row.tally_company or "").strip() and (row.erpnext_company or "").strip():
+			if (
+				cint(row.enabled)
+				and (row.tally_company or "").strip()
+				and (row.erpnext_company or "").strip()
+			):
 				return row
 		for row in rows:
 			if cint(row.enabled) and (row.tally_company or "").strip():

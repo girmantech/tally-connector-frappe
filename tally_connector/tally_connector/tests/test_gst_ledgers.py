@@ -84,8 +84,13 @@ class MirrorCase(IntegrationTestCase):
 		frappe.db.delete("Tally Group", {"tally_company": COMPANY})
 		discovery._upsert_ledgers(COMPANY, parse_ledgers(poc_xml()), frappe.utils.now_datetime())
 		frappe.get_doc(
-			{"doctype": "Tally Group", "tally_company": COMPANY, "group_name": "Duties & Taxes",
-			 "parent_group": "Current Liabilities", "unique_key": mapping.make_unique_key(COMPANY, "Duties & Taxes")}
+			{
+				"doctype": "Tally Group",
+				"tally_company": COMPANY,
+				"group_name": "Duties & Taxes",
+				"parent_group": "Current Liabilities",
+				"unique_key": mapping.make_unique_key(COMPANY, "Duties & Taxes"),
+			}
 		).insert(ignore_permissions=True)
 
 	def tearDown(self):
@@ -95,7 +100,9 @@ class MirrorCase(IntegrationTestCase):
 class TestUpsert(MirrorCase):
 	def test_mirror_stores_them(self):
 		row = frappe.db.get_value(
-			"Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input SGST"}, ["tax_type", "gst_duty_head"]
+			"Tally Ledger",
+			{"tally_company": COMPANY, "ledger_name": "Input SGST"},
+			["tax_type", "gst_duty_head"],
 		)
 		self.assertEqual(tuple(row), ("GST", "SGST/UTGST"))
 
@@ -114,7 +121,12 @@ class TestAssert(MirrorCase):
 		self.check("igst_refund", "Input IGST")
 
 	def test_wrong_duty_refused(self):
-		for tax, ledger in (("cgst", "Input IGST"), ("igst", "Input SGST"), ("sgst", "Input CGST"), ("cgst_rcm", "Input SGST")):
+		for tax, ledger in (
+			("cgst", "Input IGST"),
+			("igst", "Input SGST"),
+			("sgst", "Input CGST"),
+			("cgst_rcm", "Input SGST"),
+		):
 			with self.subTest(tax=tax), self.assertRaisesRegex(MappingError, "duty head"):
 				self.check(tax, ledger)
 
@@ -123,16 +135,28 @@ class TestAssert(MirrorCase):
 			self.check("cgst", "Freight Inward")
 
 	def test_duties_and_taxes_with_no_head_refused(self):
-		frappe.db.set_value("Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, "gst_duty_head", "")
+		frappe.db.set_value(
+			"Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, "gst_duty_head", ""
+		)
 		with self.assertRaisesRegex(MappingError, "none"):
 			self.check("cgst", "Input CGST")
 
 	def test_subgroup_of_duties_and_taxes_is_fine(self):
 		frappe.get_doc(
-			{"doctype": "Tally Group", "tally_company": COMPANY, "group_name": "GST Input",
-			 "parent_group": "Duties & Taxes", "unique_key": mapping.make_unique_key(COMPANY, "GST Input")}
+			{
+				"doctype": "Tally Group",
+				"tally_company": COMPANY,
+				"group_name": "GST Input",
+				"parent_group": "Duties & Taxes",
+				"unique_key": mapping.make_unique_key(COMPANY, "GST Input"),
+			}
 		).insert(ignore_permissions=True)
-		frappe.db.set_value("Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, "parent_group", "GST Input")
+		frappe.db.set_value(
+			"Tally Ledger",
+			{"tally_company": COMPANY, "ledger_name": "Input CGST"},
+			"parent_group",
+			"GST Input",
+		)
 		self.check("cgst", "Input CGST")
 
 	def test_row_erpnext_does_not_call_gst_is_not_checked(self):
@@ -145,13 +169,17 @@ class TestAssert(MirrorCase):
 
 	def test_mirror_older_than_this_field_asks_for_discovery(self):
 		frappe.db.set_value(
-			"Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, {"tax_type": "", "gst_duty_head": ""}
+			"Tally Ledger",
+			{"tally_company": COMPANY, "ledger_name": "Input CGST"},
+			{"tax_type": "", "gst_duty_head": ""},
 		)
 		with self.assertRaisesRegex(MappingError, "Discover Ledgers"):
 			self.check("cgst", "Input CGST")
 
 	def test_cess_any_head_naming_cess(self):
-		frappe.db.set_value("Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, "gst_duty_head", "Cess")
+		frappe.db.set_value(
+			"Tally Ledger", {"tally_company": COMPANY, "ledger_name": "Input CGST"}, "gst_duty_head", "Cess"
+		)
 		self.check("cess", "Input CGST")
 		self.check("cess_non_advol", "Input CGST")
 		with self.assertRaisesRegex(MappingError, "duty head"):
@@ -161,20 +189,35 @@ class TestAssert(MirrorCase):
 class TestWiring(IntegrationTestCase):
 	def test_payload_checks_tax_rows_with_their_type(self):
 		tax = SimpleNamespace(
-			category="Total", account_head="Input CGST - X", base_tax_amount_after_discount_amount=9, add_deduct_tax="Add",
+			category="Total",
+			account_head="Input CGST - X",
+			base_tax_amount_after_discount_amount=9,
+			add_deduct_tax="Add",
 			get=lambda f, d=None: {"gst_tax_type": "cgst"}.get(f, d),
 		)
 		pi = SimpleNamespace(
-			name="PI-1", docstatus=1, is_return=0, is_paid=0, currency="INR", company="X", items=[], taxes=[tax],
-			update_stock=0, get=lambda f, d=None: {"taxes": [tax]}.get(f, d),
+			name="PI-1",
+			docstatus=1,
+			is_return=0,
+			is_paid=0,
+			currency="INR",
+			company="X",
+			items=[],
+			taxes=[tax],
+			update_stock=0,
+			get=lambda f, d=None: {"taxes": [tax]}.get(f, d),
 		)
 		real = frappe.get_cached_value
+
 		def cached(d, *a, **k):
 			return "INR" if d == "Company" else real(d, *a, **k)
+
 		with (
 			patch("frappe.get_cached_value", side_effect=cached),
 			patch("tally_connector.tally_connector.sync.payment_entry.assert_company_mapped"),
-			patch.object(mapping, "resolve_mapped_ledgers", return_value={("Account", "Input CGST - X"): "Input IGST"}),
+			patch.object(
+				mapping, "resolve_mapped_ledgers", return_value={("Account", "Input CGST - X"): "Input IGST"}
+			),
 			patch.object(mapping, "assert_gst_ledgers", side_effect=MappingError("stop")) as check,
 			self.assertRaisesRegex(MappingError, "stop"),
 		):

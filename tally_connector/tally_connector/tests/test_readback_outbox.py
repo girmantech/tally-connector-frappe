@@ -17,8 +17,9 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from tally_connector.tally_connector.sync import circuit
+from tally_connector.tally_connector.sync.mapping import make_unique_key
 from tally_connector.tally_connector.sync.outbox import already_synced, process_sync_log, queue_cancel_push
-from tally_connector.tally_connector.tests.fake_tally import FakeTally
+from tally_connector.tally_connector.tests.fake_tally import FakeTally, _import_result
 from tally_connector.tally_connector.tests.helpers import isolate_from_workers
 from tally_connector.tally_connector.xml_builder import (
 	build_payment_voucher_xml,
@@ -260,6 +261,48 @@ class TestReadBackInOutbox(IntegrationTestCase):
 		with patch("tally_connector.tally_connector.sync.outbox._guid_from_master_export", return_value=""):
 			process_sync_log(doc.name)
 		self.assertEqual(len(self._exports()), 0)
+
+	def _numbering_type(self, method):
+		frappe.db.delete("Tally Voucher Type", {"tally_company": COMPANY, "voucher_type_name": "Payment"})
+		if method:
+			frappe.get_doc(
+				{
+					"doctype": "Tally Voucher Type",
+					"tally_company": COMPANY,
+					"voucher_type_name": "Payment",
+					"numbering_method": method,
+					"is_present": 1,
+					"unique_key": make_unique_key(COMPANY, "Payment"),
+				}
+			).insert(ignore_permissions=True)
+
+	def _refused_with_only_exceptions(self):
+		with patch.object(self.tally, "_import_voucher", return_value=_import_result(exceptions=1)):
+			process_sync_log(self.log.name)
+		return frappe.db.get_value("Tally Sync Log", self.log.name, "error_message") or ""
+
+	def test_a_bare_exceptions_answer_names_a_manual_type_without_a_number(self):
+		self.assertNotIn("<VOUCHERNUMBER>", self._xml(), "the payment voucher is sent without a number")
+		self._numbering_type("Manual")
+		error = self._refused_with_only_exceptions()
+		self.assertIn("EXCEPTIONS=1", error)
+		self.assertIn("numbers vouchers by hand (Manual)", error)
+		self.assertIn("Voucher Number", error)
+
+	def test_an_unknown_type_gets_the_likely_cause_and_an_automatic_one_none(self):
+		self._numbering_type("")
+		self.assertIn("A common cause", self._refused_with_only_exceptions())
+		self._retry()
+		self._numbering_type("Automatic")
+		self.assertEqual(self._refused_with_only_exceptions().split(" (gave up")[0], "EXCEPTIONS=1")
+
+	def test_a_line_error_is_not_given_the_numbering_hint(self):
+		self._numbering_type("Manual")
+		response = _import_result(exceptions=1, line_errors=["Ledger 'X' does not exist!"])
+		with patch.object(self.tally, "_import_voucher", return_value=response):
+			process_sync_log(self.log.name)
+		error = frappe.db.get_value("Tally Sync Log", self.log.name, "error_message")
+		self.assertNotIn("Manual", error)
 
 
 if __name__ == "__main__":

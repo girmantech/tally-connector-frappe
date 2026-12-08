@@ -107,7 +107,8 @@ class IntegrationTestMasterTransactionSequencing(IntegrationTestCase):
 			result = process_sync_log(pe_log_name, force=True)
 		self.assertTrue(result.ok, result.error)
 		self.assertEqual(frappe.db.get_value("Tally Sync Log", pe_log_name, "status"), "Synced")
-		self.assertEqual(len(tally.requests), 2, "the post and the read-back")
+		# The company check, the REMOTEID lookup, the post, the read-back.
+		self.assertEqual(len(tally.requests), 4, "company check, REMOTEID lookup, post, read-back")
 
 	def test_master_failure_cascades_to_the_waiting_pe_instead_of_hanging(self):
 		"""Directly answers the open question: a master that resolves badly must never

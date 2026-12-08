@@ -64,7 +64,6 @@ class TestTallyFormScripts(unittest.TestCase):
 	def test_each_form_calls_its_own_method(self):
 		for script, doctype, method, submitted in (
 			("purchase_invoice.js", "Purchase Invoice", "sync_purchase_invoice", True),
-			("payment_entry.js", "Payment Entry", "sync_payment_entry", True),
 			("item.js", "Item", "sync_item", False),
 			("item_group.js", "Item Group", "sync_item_group", False),
 			("uom.js", "UOM", "sync_uom", False),
@@ -73,6 +72,13 @@ class TestTallyFormScripts(unittest.TestCase):
 			self.assertEqual(r["calls"][0]["method"], API + method)
 			self.assertEqual(r["calls"][0]["args"], {"name": "DOC-1"})
 			self.assertTrue(r["calls"][0]["freeze"])
+
+	def test_a_payment_entry_comes_from_tally_so_it_has_no_push_button(self):
+		# Status and log only.
+		r = self.run_form("payment_entry.js", doctype="Payment Entry", doc={"docstatus": 1, "tally_sync_status": "Synced"})
+		self.assertNotIn("Sync to Tally", r["buttons"])
+		self.assertNotIn("Sync to Tally (already synced)", r["buttons"])
+		self.assertIn("View Sync Log", r["buttons"])
 
 	def test_both_parties_send_their_doctype(self):
 		for doctype in ("Customer", "Supplier"):
@@ -132,8 +138,10 @@ class TestHooks(unittest.TestCase):
 			("Purchase Invoice", "purchase_invoice"), ("Payment Entry", "payment_entry"), ("Customer", "party"),
 			("Supplier", "party"), ("UOM", "uom"), ("Item Group", "item_group"), ("Item", "item"),
 		):
-			self.assertEqual(hooks.doctype_js[doctype], ["public/js/tally_form.js", f"public/js/{script}.js"])
+			# Other apps' scripts may follow (a client added receipt_dimensions.js to Purchase Invoice).
+			self.assertEqual(hooks.doctype_js[doctype][:2], ["public/js/tally_form.js", f"public/js/{script}.js"])
 
 	def test_the_shared_scripts_exist(self):
+		self.assertEqual(hooks.doctype_js["Sales Invoice"], ["public/js/tally_form.js", "public/js/tally_sales_invoice.js"])
 		for path in ("tally_form", "party", "uom"):
 			self.assertTrue(os.path.exists(os.path.join(JS, path + ".js")))

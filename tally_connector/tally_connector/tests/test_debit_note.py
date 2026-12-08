@@ -118,9 +118,9 @@ class PayloadCase(IntegrationTestCase):
 		rows = rows if rows is not None else [row("R1", "A", -2.0, -200.0)]
 		# A SimpleNamespace, because dict.items would hide the field of that name.
 		pi = SimpleNamespace(
-			name="PI-RET-1", docstatus=1, is_return=is_return, is_paid=0, currency="INR", company="X", items=rows,
+			name="PI-RET-1", docstatus=1, is_return=is_return, is_paid=0, company="X", items=rows,
 			taxes=list(taxes), update_stock=update_stock, supplier="S", base_rounded_total=total, base_grand_total=total,
-			**{"remarks": "", "bill_no": "", "bill_date": None, "posting_date": "2026-11-02", "return_against": "PI-1", **extra},
+			**{"currency": "INR", "remarks": "", "bill_no": "", "bill_date": None, "posting_date": "2026-11-02", "return_against": "PI-1", **extra},
 		)
 		pi.get = lambda field, default=None: getattr(pi, field, default)
 		real_cached, real_value = frappe.get_cached_value, frappe.db.get_value
@@ -192,6 +192,16 @@ class TestPayload(PayloadCase):
 		self.assertEqual((payload["bill_ref"], payload["bill_type"]), ("DN-9", NEW_REF))
 		self.find.assert_not_called()
 
+	def test_a_debit_note_that_keeps_its_own_outstanding_opens_its_own_bill(self):
+		# ERPNext leaves the invoice's outstanding alone, so Tally's bill must not fall either. The
+		# supplier's bill number is copied from the invoice, so the bill is the Debit Note's own name.
+		payload = self.build(update_outstanding_for_self=1, bill_no="SUP-BILL-7")
+		self.assertEqual((payload["bill_ref"], payload["bill_type"], payload["is_return"]), ("PI-RET-1", NEW_REF, 1))
+		self.assertEqual(payload["depends_on_logs"], ["LOG-ITEM"])
+		self.find.assert_not_called()
+		party = PI.purchase_voucher_from_payload({**payload, "voucher_type": "Debit Note"}).ledger_lines[0]
+		self.assertEqual(party.bills, (BillAllocation("PI-RET-1", 236.0, NEW_REF),))
+
 	def test_stock_return_without_update_stock_refused(self):
 		with self.assertRaisesRegex(MappingError, "Update Stock on"):
 			self.build(update_stock=0)
@@ -204,6 +214,24 @@ class TestPayload(PayloadCase):
 	def test_return_with_a_positive_total_refused(self):
 		with self.assertRaisesRegex(MappingError, "below zero"):
 			self.build(total=236.0)
+
+	def test_a_debit_note_carries_its_number(self):
+		# a client's Debit Note type numbers by hand; Tally refuses a voucher with no number (EXCEPTIONS 1).
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		payload = self.build()
+		self.assertEqual(payload["voucher_number"], "PI-RET-1")
+		voucher = PI.purchase_voucher_from_payload({**payload, "voucher_type": "Debit Note"})
+		self.assertEqual(voucher.voucher_number, "PI-RET-1")
+		self.assertIn("<VOUCHERNUMBER>PI-RET-1</VOUCHERNUMBER>", render_import(voucher, "T"))
+
+	def test_a_purchase_sends_no_number(self):
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		payload = self.build(rows=[row("R1", "A", 2.0, 200.0)], taxes=[tax(36.0)], total=236.0, is_return=0)
+		self.assertNotIn("voucher_number", payload)
+		voucher = PI.purchase_voucher_from_payload({**payload, "voucher_type": "Purchase"})
+		self.assertNotIn("<VOUCHERNUMBER>", render_import(voucher, "T"))
 
 	def test_a_purchase_keeps_its_payload(self):
 		payload = self.build(rows=[row("R1", "A", 2.0, 200.0)], taxes=[tax(36.0)], total=236.0, is_return=0)
@@ -250,3 +278,51 @@ class TestRule(IntegrationTestCase):
 		self.assertIn("Debit Note", VOUCHER_DOCUMENTS)
 		options = frappe.get_meta("Tally Sync Rule").get_field("document").options.split("\n")
 		self.assertIn("Debit Note", options)
+
+
+class TestForeignPurchase(PayloadCase):
+	"""An import bill in dollars goes to Tally in dollars, like the export side."""
+
+	def usd(self, rows=None, taxes=None, total=10620.0, is_return=0, **extra):
+		rows = rows if rows is not None else [row("R1", "A", 10.0, 9000.0, net_amount=100.0)]
+		taxes = taxes if taxes is not None else [frappe._dict(category="Total", account_head="Tax", base_tax_amount_after_discount_amount=1620.0, tax_amount_after_discount_amount=18.0, add_deduct_tax="Add", gst_tax_type="igst")]
+		with patch.object(mapping, "tally_currency", return_value="$") as currency:
+			payload = self.build(rows=rows, taxes=taxes, total=total, is_return=is_return, currency="USD", conversion_rate=90.0, bill_no="IMP-7", **extra)
+		currency.assert_called_once_with("USD", "T")
+		return payload
+
+	def test_goods_in_dollars_gst_in_rupees_supplier_without_gst(self):
+		payload = self.usd()
+		self.assertEqual((payload["currency"], payload["conversion_rate"], payload["party_foreign_amount"]), ("$", 90.0, 100.0))
+		self.assertEqual(payload["inventory_lines"][0]["foreign_amount"], 100.0)
+		self.assertEqual(payload["ledger_lines"], [{"ledger": "Input IGST", "amount": 1620.0}])
+
+	def test_valuation_charges_keep_stock_and_dollars_at_one_rate(self):
+		# Perpetual inventory: freight $5 (₹450) is in the stock value and credited back on its own ledger.
+		freight = frappe._dict(category="Valuation and Total", account_head="Tax", base_tax_amount_after_discount_amount=450.0, tax_amount_after_discount_amount=5.0, add_deduct_tax="Add", gst_tax_type="")
+		with patch.object(PI, "_stock_ledger_values", return_value={("R1", "W"): 9450.0}), patch.object(PI, "_stock_line_amount", return_value=9450.0):
+			payload = self.usd(taxes=[freight], total=9450.0)
+		line = payload["inventory_lines"][0]
+		self.assertEqual((line["amount"], line["foreign_amount"]), (9450.0, 105.0))
+		self.assertEqual(payload["ledger_lines"], [], "the freight added and credited back nets to nothing")
+		self.assertEqual(payload["party_foreign_amount"], 105.0, "the supplier is owed goods and freight")
+
+	def test_a_valuation_only_charge_is_not_owed_to_the_supplier(self):
+		# Customs-like: in the stock value, not in the bill. Credited on its own ledger, in dollars too.
+		duty = frappe._dict(category="Valuation", account_head="Tax", base_tax_amount_after_discount_amount=450.0, tax_amount_after_discount_amount=5.0, add_deduct_tax="Add", gst_tax_type="")
+		with patch.object(PI, "_stock_ledger_values", return_value={("R1", "W"): 9450.0}), patch.object(PI, "_stock_line_amount", return_value=9450.0):
+			payload = self.usd(taxes=[duty], total=9000.0)
+		self.assertEqual(payload["ledger_lines"], [{"ledger": "Input IGST", "amount": -450.0, "foreign_amount": -5.0}])
+		self.assertEqual(payload["party_foreign_amount"], 100.0)
+
+	def test_a_dollar_debit_note_keeps_its_signs(self):
+		taxes = [frappe._dict(category="Total", account_head="Tax", base_tax_amount_after_discount_amount=-162.0, tax_amount_after_discount_amount=-1.8, add_deduct_tax="Add", gst_tax_type="igst")]
+		payload = self.usd(rows=[row("R1", "A", -1.0, -900.0, net_amount=-10.0)], taxes=taxes, total=-1062.0, is_return=1)
+		self.assertEqual((payload["inventory_lines"][0]["foreign_amount"], payload["party_foreign_amount"]), (-10.0, -10.0))
+
+	def test_the_voucher_in_tallys_own_form(self):
+		from tally_connector.tally_connector.voucher_renderer import render_import
+
+		xml = render_import(PI.purchase_voucher_from_payload({**self.usd(), "voucher_type": "Purchase"}), "Co")
+		for text in ("<RATE>10.00 $ = ₹ 900.00/Nos</RATE>", "<AMOUNT>-100.00 $ @ ₹ 90/ $ = -₹ 9000.00</AMOUNT>", "<AMOUNT>100.00 $ @ ₹ 106.2/ $ = ₹ 10620.00</AMOUNT>", "<AMOUNT>-1620.00</AMOUNT>"):
+			self.assertIn(text, xml)

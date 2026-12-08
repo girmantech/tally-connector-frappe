@@ -41,15 +41,16 @@ from tally_connector.tally_connector.sync.outbox import (
 	set_source_fields,
 	set_waiting_on,
 	strip_copied_tally_identity,
+	voucher_remote_id,
 )
 from tally_connector.tally_connector.voucher_model import TallyVoucher, VoucherCancel
 from tally_connector.tally_connector.voucher_renderer import render_cancel, render_import
-from tally_connector.tally_connector.xml_builder import make_remote_id
 
 # DocType -> adapter class, by dotted path: the adapter modules import this one.
 ADAPTERS = {
 	"Purchase Invoice": "tally_connector.tally_connector.sync.purchase_invoice.PurchaseInvoiceAdapter",
 	"Payment Entry": "tally_connector.tally_connector.sync.payment_entry.PaymentEntryAdapter",
+	"Sales Invoice": "tally_connector.tally_connector.sync.sales_invoice.SalesInvoiceAdapter",
 }
 
 _JOB_PATH = "tally_connector.tally_connector.sync.documents"
@@ -94,6 +95,14 @@ class DocumentAdapter:
 				return (row.get("tally_voucher_type") or "").strip() or self.standard_voucher_type(doc)
 		return self.standard_voucher_type(doc)
 
+	def rule_row(self, settings, doc):
+		"""This document's ERPNext to Tally Sync Rule row, or None."""
+		document = self.rule_document(doc)
+		for row in settings.get("sync_rules") or []:
+			if row.document == document and row.direction == DIRECTION_ERP_TO_TALLY:
+				return row
+		return None
+
 	def supports(self, doc) -> bool:
 		"""False: this document is none of the connector's business (nothing is logged)."""
 		return True
@@ -113,6 +122,38 @@ class DocumentAdapter:
 
 	def waiting_message(self, doc) -> str:
 		return _("Waiting for a linked master to sync to Tally first.")
+
+
+# A Sync Rule's Voucher Number and Reference No. choices. Blank keeps what the adapter sends.
+NUMBER_BY_TALLY = "Tally numbers it"
+FROM_DOCUMENT_NAME = "ERPNext document name"
+FROM_SUPPLIER_BILL = "Supplier bill number"
+NO_REFERENCE = "None"
+
+
+def apply_numbering(payload: dict, rule, *, name: str, posting_date, bill_no: str = "", bill_date=None) -> dict:
+	"""
+	The payload with the Sync Rule's voucher number and reference applied. A blank choice leaves the payload
+	exactly as the adapter built it. A supplier bill number the document lacks falls back to its name for the
+	voucher number (a Manual type needs one) and to no reference.
+	"""
+	number = ((rule.get("voucher_number") if rule else "") or "").strip()
+	reference = ((rule.get("reference") if rule else "") or "").strip()
+	bill_no = (bill_no or "").strip()
+	payload = dict(payload)
+	if number == NUMBER_BY_TALLY:
+		payload.pop("voucher_number", None)
+	elif number == FROM_DOCUMENT_NAME:
+		payload["voucher_number"] = name
+	elif number == FROM_SUPPLIER_BILL:
+		payload["voucher_number"] = bill_no or name
+	if reference == NO_REFERENCE:
+		payload.update(reference="", reference_date="")
+	elif reference == FROM_DOCUMENT_NAME:
+		payload.update(reference=name, reference_date=str(posting_date or ""))
+	elif reference == FROM_SUPPLIER_BILL:
+		payload.update(reference=bill_no, reference_date=str(bill_date or "") if bill_no else "")
+	return payload
 
 
 def adapter_for(doctype: str) -> DocumentAdapter:
@@ -309,7 +350,7 @@ def _cancel_document(doctype: str, name: str, trigger: str) -> dict:
 		log_name = abandon_pending_push(doctype, name)
 		return {"ok": True, "abandoned": bool(log_name), "log_name": log_name}
 
-	remote_id = make_remote_id(settings.tally_company, name)
+	remote_id = voucher_remote_id(doctype, name, settings.tally_company)
 	cancel_xml = render_cancel(
 		VoucherCancel(guid, _posted_voucher_type(adapter, doctype, name), remote_id), settings.tally_company
 	)

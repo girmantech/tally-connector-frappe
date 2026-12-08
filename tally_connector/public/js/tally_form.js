@@ -9,7 +9,8 @@ frappe.provide("tally_connector_form");
 tally_connector_form.STATUS_COLORS = { Pending: "orange", Synced: "green", Failed: "red" };
 
 // options: method (whitelisted sync call), freeze_message, submitted_only (a submittable
-// document can sync only once submitted), args (the call's args; default { name }).
+// document can sync only once submitted), args (the call's args; default { name }),
+// push (false: the document comes from Tally, so no "Sync to Tally" button;).
 tally_connector_form.setup_form = function (frm, options) {
 	if (frm.is_new()) {
 		return;
@@ -35,7 +36,7 @@ tally_connector_form.setup_form = function (frm, options) {
 		}
 	}
 
-	if (options.submitted_only && frm.doc.docstatus !== 1) {
+	if (options.push === false || (options.submitted_only && frm.doc.docstatus !== 1)) {
 		return;
 	}
 	if (!frappe.model.can_write(frm.doctype)) {

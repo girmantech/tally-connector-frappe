@@ -218,5 +218,7 @@ class IntegrationTestChangedInTally(IntegrationTestCase):
 	def test_a_cancelled_voucher_that_was_never_imported_creates_nothing(self):
 		other = dataclasses.replace(self.voucher, guid="never-imported-guid", is_cancelled=True)
 		self.assertEqual(process_payment_voucher(other, self.settings), "skipped")
-		self.assertFalse(frappe.db.exists("Tally Sync Log", {"tally_guid": "never-imported-guid"}))
+		# Remembered as Skipped (no Payment Entry, no mail), so the re-check leaves it alone.
+		self.assertEqual(frappe.db.get_value("Tally Sync Log", {"tally_guid": "never-imported-guid"}, "status"), "Skipped")
+		self.assertFalse(frappe.db.exists("Payment Entry", {"tally_guid": "never-imported-guid"}))
 		self.notify.assert_not_called()

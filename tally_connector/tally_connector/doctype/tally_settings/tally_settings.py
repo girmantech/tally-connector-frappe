@@ -9,8 +9,20 @@ from frappe.model.document import Document
 from frappe.utils import cint
 
 
-INBOUND_DOCUMENTS = ("Payment Entry (Pay)",)
-VOUCHER_DOCUMENTS = ("Purchase Invoice", "Debit Note", "Payment Entry (Pay)")
+INBOUND_DOCUMENTS = ("Payment Entry (Pay)", "Payment Entry (Receive)")
+VOUCHER_DOCUMENTS = ("Purchase Invoice", "Debit Note", "Sales Invoice", "Credit Note")
+# Each document moves one way only: masters and invoices are ERPNext's, payments are Tally's. A
+# direction is offered as a choice only once both ways are built and proven for a document.
+FIXED_DIRECTIONS = {
+	**dict.fromkeys(("Supplier", "Customer", "Item Group", "UOM", "Item", *VOUCHER_DOCUMENTS), "ERPNext to Tally"),
+	**dict.fromkeys(INBOUND_DOCUMENTS, "Tally to ERPNext"),
+}
+# Documents whose Sync Rule can choose the voucher number and Reference No., with Tally's own
+# type for each and whether the connector sends a number when the rule leaves it blank.
+NUMBERED_DOCUMENTS = {"Purchase Invoice": ("Purchase", False), "Debit Note": ("Debit Note", True), "Sales Invoice": ("Sales", True), "Credit Note": ("Credit Note", True)}
+SUPPLIER_BILL_DOCUMENTS = ("Purchase Invoice", "Debit Note")
+NUMBER_BY_TALLY = "Tally numbers it"
+FROM_SUPPLIER_BILL = "Supplier bill number"
 
 PRIVATE_HOST_PREFIXES = (
 	"localhost",
@@ -47,12 +59,12 @@ def _is_frappe_cloud() -> bool:
 
 class TallySettings(Document):
 	def validate(self):
-		# Product path is always Direct Push (tunnel or LAN).
-		self.connection_mode = "Direct Push"
 		self._validate_company_map_rows()
 		self._sync_legacy_company_fields()
 		self._validate_sync_rules()
+		self._warn_manual_numbering()
 		self._validate_parent_groups()
+		self._validate_master_creation()
 
 		if not self.enabled:
 			return
@@ -100,27 +112,20 @@ class TallySettings(Document):
 				if not has_auth:
 					frappe.throw(_("Tunnel edge auth is required for public HTTPS URLs. Set a Username and Password."))
 			else:
-				has_auth = bool(
-					(self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value"))
-					or (self.tunnel_auth_header_name_2 and self._has_password("tunnel_auth_header_value_2"))
-				)
+				has_auth = bool(self.tunnel_auth_header_name and self._has_password("tunnel_auth_header_value"))
 				if not has_auth:
 					frappe.throw(
 						_(
 							"Tunnel edge auth is required for public HTTPS URLs. "
-							"Set Auth Header Name + Value (e.g. Authorization, or Cloudflare Access headers)."
+							"Set Auth Header Name + Value (e.g. Authorization)."
 						)
 					)
 
 	def _validate_sync_rules(self):
 		seen = set()
 		for row in self.get("sync_rules") or []:
-			if row.direction == "Tally to ERPNext" and row.document not in INBOUND_DOCUMENTS:
-				frappe.throw(
-					_("Sync Rules row {0}: Tally to ERPNext is only supported for {1}.").format(
-						row.idx, ", ".join(INBOUND_DOCUMENTS)
-					)
-				)
+			if row.document in FIXED_DIRECTIONS:
+				row.direction = FIXED_DIRECTIONS[row.document]
 			if (row.get("tally_voucher_type") or "").strip() and (
 				row.direction != "ERPNext to Tally" or row.document not in VOUCHER_DOCUMENTS
 			):
@@ -130,6 +135,22 @@ class TallySettings(Document):
 						"voucher and goes from ERPNext to Tally ({1})."
 					).format(row.idx, ", ".join(VOUCHER_DOCUMENTS))
 				)
+			for field, label in (("voucher_number", _("Voucher Number")), ("reference", _("Reference No."))):
+				choice = (row.get(field) or "").strip()
+				if not choice:
+					continue
+				if row.direction != "ERPNext to Tally" or row.document not in NUMBERED_DOCUMENTS:
+					frappe.throw(
+						_("Sync Rules row {0}: {1} only applies to {2} going from ERPNext to Tally.").format(
+							row.idx, label, ", ".join(NUMBERED_DOCUMENTS)
+						)
+					)
+				if choice == FROM_SUPPLIER_BILL and row.document not in SUPPLIER_BILL_DOCUMENTS:
+					frappe.throw(
+						_("Sync Rules row {0}: {1} cannot be the supplier bill number on a {2}.").format(
+							row.idx, label, row.document
+						)
+					)
 			if row.document in seen:
 				frappe.throw(
 					_("Sync Rules row {0}: {1} is listed more than once. Keep one row per document.").format(
@@ -137,6 +158,42 @@ class TallySettings(Document):
 					)
 				)
 			seen.add(row.document)
+
+	def _warn_manual_numbering(self):
+		"""
+		A voucher type that numbers by hand in Tally (Manual) needs the number from the connector: a client's Tally
+		refused a Debit Note sent without one. Warned, not refused, because POC accepted one:
+		Tally's behaviour is not the same everywhere. Uses the voucher types Discover Ledgers read.
+		"""
+		companies = {(self.tally_company or "").strip()} | {
+			(row.tally_company or "").strip() for row in self.get("tally_companies") or [] if row.get("tally_company")
+		}
+		companies.discard("")
+		if not companies or not frappe.db.exists("DocType", "Tally Voucher Type"):
+			return
+		for row in self.get("sync_rules") or []:
+			if not row.enabled or row.direction != "ERPNext to Tally" or row.document not in NUMBERED_DOCUMENTS:
+				continue
+			standard, sends_number = NUMBERED_DOCUMENTS[row.document]
+			choice = (row.get("voucher_number") or "").strip()
+			if (choice and choice != NUMBER_BY_TALLY) or (not choice and sends_number):
+				continue
+			voucher_type = (row.get("tally_voucher_type") or "").strip() or standard
+			for company in sorted(companies):
+				method = frappe.db.get_value(
+					"Tally Voucher Type",
+					{"tally_company": company, "voucher_type_name": voucher_type, "is_present": 1},
+					"numbering_method",
+				)
+				if (method or "").strip().casefold() == "manual":
+					frappe.msgprint(
+						_(
+							"Sync Rules row {0}: voucher type {1} numbers vouchers by hand (Manual) in {2}, but no "
+							"voucher number is sent for {3}. Tally may refuse these vouchers. Choose a Voucher Number."
+						).format(row.idx, voucher_type, company, row.document),
+						title=_("Voucher numbering"),
+						indicator="orange",
+					)
 
 	def _validate_parent_groups(self):
 		"""A changed group name must be in the mirror, when the mirror has been filled at all."""
@@ -154,6 +211,12 @@ class TallySettings(Document):
 						name, self.meta.get_label(fieldname), company
 					)
 				)
+
+	def _validate_master_creation(self):
+		from tally_connector.tally_connector.sync.master_links import CREATE_FROM_DATE
+
+		if (self.get("create_missing_masters") or "") == CREATE_FROM_DATE and not self.get("create_masters_from"):
+			frappe.throw(_("Set Create Masters Made From, or choose another Create Missing Masters option."))
 
 	def _validate_company_map_rows(self):
 		seen_tally = set()

@@ -3,12 +3,6 @@
 
 frappe.ui.form.on("Tally Settings", {
 	refresh(frm) {
-		// Agent Pull is parked — product path is Direct Push (LAN or tunnel).
-		frm.set_value("connection_mode", "Direct Push");
-		frm.set_df_property("connection_mode", "hidden", 1);
-		frm.set_df_property("host", "hidden", 1);
-		frm.set_df_property("port", "hidden", 1);
-
 		if (!frm.is_new()) {
 			frm.add_custom_button(__("Download Mapping CSV"), () => open_mapping_csv(), __("Tally"));
 			frm.add_custom_button(__("Import Mapping CSV"), () => prompt_mapping_csv_import(), __("Tally"));
@@ -80,14 +74,27 @@ frappe.ui.form.on("Tally Settings", {
 					const s = r.message;
 					frappe.show_alert(
 						{
-							message: __(
-								"Auto-match: {0} mapped, {1} unmapped, {2} ambiguous",
-								[s.mapped || 0, s.unmapped || 0, s.ambiguous || 0]
-							),
+							message:
+								__("Auto-match: {0} mapped, {1} unmapped, {2} ambiguous", [
+									s.mapped || 0,
+									s.unmapped || 0,
+									s.ambiguous || 0,
+								]) +
+								(s.godowns && s.godowns.created
+									? " · " + __("Godowns: {0} new", [s.godowns.created])
+									: "") +
+								(s.rate_ledgers
+									? " · " +
+									  __("GST rate ledgers: {0} new, {1} to choose by hand", [
+											s.rate_ledgers.created || 0,
+											s.rate_ledgers.ambiguous || 0,
+									  ])
+									: ""),
 							indicator: "blue",
 						},
 						8
 					);
+					show_godown_result(s.godowns);
 				}
 			},
 		});
@@ -182,3 +189,29 @@ function prompt_mapping_csv_import() {
 	});
 	d.show();
 }
+
+function show_godown_result(godowns) {
+	// Once any warehouse is mapped, a voucher from an unmapped one is refused: say which.
+	if (!godowns || !godowns.unmatched || !godowns.unmatched.length) return;
+	if (!(godowns.created || godowns.kept)) return;
+	frappe.msgprint({
+		title: __("Warehouses without a Tally godown"),
+		indicator: "orange",
+		message:
+			__("Vouchers from these warehouses will be refused until they are mapped in Tally Godown Map:") +
+			"<br><br>" +
+			godowns.unmatched.map((w) => frappe.utils.escape_html(w)).join("<br>"),
+	});
+}
+
+// Each document moves one way only; the row shows it as soon as the document is chosen.
+const TALLY_RULE_DIRECTIONS = {
+	"Payment Entry (Pay)": "Tally to ERPNext",
+	"Payment Entry (Receive)": "Tally to ERPNext",
+};
+frappe.ui.form.on("Tally Sync Rule", {
+	document(frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		frappe.model.set_value(cdt, cdn, "direction", TALLY_RULE_DIRECTIONS[row.document] || "ERPNext to Tally");
+	},
+});

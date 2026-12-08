@@ -8,7 +8,9 @@
   "tally_company",
   "document",
   "last_alter_id",
-  "last_pulled_on"
+  "last_pulled_on",
+  "last_recheck_on",
+  "last_result"
  ],
  "fields": [
   {
@@ -24,16 +26,17 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Document",
-   "options": "Supplier\nCustomer\nPurchase Invoice\nPayment Entry (Pay)",
+   "options": "Supplier\nCustomer\nPurchase Invoice\nPayment Entry (Pay)\nPayment Entry (Receive)",
    "read_only": 1,
    "reqd": 1
   },
   {
    "default": "0",
+   "description": "Tally's voucher alteration counter (AltVchId) at the start of the last complete pull. A pull asks only for vouchers altered after it.",
    "fieldname": "last_alter_id",
    "fieldtype": "Int",
    "in_list_view": 1,
-   "label": "Last AlterID",
+   "label": "Tally Counter (AltVchId)",
    "read_only": 1
   },
   {
@@ -42,13 +45,27 @@
    "in_list_view": 1,
    "label": "Last Pulled On",
    "read_only": 1
+  },
+  {
+   "description": "Once a day every voucher id in range is compared with the logs, to find deleted, missed and failed vouchers.",
+   "fieldname": "last_recheck_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Last Full Re-check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_result",
+   "fieldtype": "Small Text",
+   "label": "Last Result",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-21 12:30:00.000000",
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Pull Cursor",

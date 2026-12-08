@@ -135,9 +135,19 @@ def routed_by_log(fn):
 
 
 def log_filter() -> dict:
-	"""Added to a Sync Log lookup: inside a company, only its rows."""
+	"""
+	Added to a Sync Log lookup: only the rows of the company the work is for.
+
+	With one company there is no active connection, but the rows must still be that company's:
+	a master Synced to a test company is not in the live one, and switching Tally Settings to the
+	live company must not count it as there. The fallback is the same field that
+	TallySyncLog.before_insert stamps on new rows.
+	"""
 	connection = active()
-	return {"tally_company": connection.tally_company} if connection else {}
+	if connection:
+		return {"tally_company": connection.tally_company}
+	company = (frappe.db.get_single_value("Tally Settings", "tally_company") or "").strip()
+	return {"tally_company": company} if company else {}
 
 
 def _merged(results: list[tuple[Connection, object]]):

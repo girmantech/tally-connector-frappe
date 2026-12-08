@@ -163,6 +163,9 @@ class TestVouchers(RoutingCase):
 		sent = {}
 
 		def post(client, xml, timeout=None):
+			if "ERPNextCompanyCounters" in xml:
+				# The company check before a push names no company; answer that B is loaded.
+				return TallyResponse(ok=True, raw=f'<ENVELOPE><BODY><DATA><COLLECTION><COMPANY NAME="{TALLY_B}"><ALTVCHID> 1</ALTVCHID></COMPANY></COLLECTION></DATA></BODY></ENVELOPE>')
 			sent["settings_company"] = get_settings().tally_company
 			sent["xml_company"] = company_of(xml)
 			return TallyResponse(ok=False, raw="", error="stop here")
@@ -240,6 +243,7 @@ class TestPullsAndDiscovery(RoutingCase):
 		two_companies(tally_base_url="http://127.0.0.1:9000")
 		frappe.db.delete("Tally Godown", {"tally_company": ("in", [TALLY_A, TALLY_B])})
 		self.tally = FakeTally(company=TALLY_A)
+		self.tally.loaded_companies = [TALLY_A, TALLY_B]  # discovery asks first
 		p = patch("tally_connector.tally_connector.tally_client.requests.post", self.tally)
 		p.start()
 		self.addCleanup(p.stop)
@@ -277,7 +281,7 @@ class TestPullsAndDiscovery(RoutingCase):
 		frappe.db.set_value("Tally Sync Rule", {"parent": "Tally Settings"}, "direction", "Tally to ERPNext")
 		seen = []
 
-		def pull(settings=None, trigger="manual", from_date=None):
+		def pull(settings=None, trigger="manual", from_date=None, side="Pay"):
 			seen.append(get_settings().tally_company)
 			if get_settings().tally_company == TALLY_A:
 				raise RuntimeError("A is down")
@@ -295,7 +299,7 @@ class TestPullsAndDiscovery(RoutingCase):
 			}).insert(ignore_permissions=True, ignore_links=True)
 		looked = []
 
-		def lookup(client, company, masterid):
+		def lookup(client, company, masterid, voucher_date=""):
 			looked.append((company, masterid))
 			guid = {"5": "GA", "6": "GB"}[masterid]
 			return P.readback.ReadBack(P.readback.FOUND, shape=P.readback.VoucherShape(guid=guid))
@@ -322,11 +326,12 @@ class TestOneCompanyChangesNothing(RoutingCase):
 		super().setUp()
 		configure_settings(tally_companies=[{"tally_company": TALLY_A, "erpnext_company": ERP_A, "enabled": 1}])
 
-	def test_no_override_and_no_filter(self):
+	def test_no_override_but_rows_are_still_this_companys(self):
 		seen = []
 		routing.for_each(lambda: seen.append(routing.active()))
 		self.assertEqual(seen, [None])
-		self.assertEqual(routing.log_filter(), {})
+		# One company still filters, so switching to another company starts clean.
+		self.assertEqual(routing.log_filter(), {"tally_company": TALLY_A})
 
 	def test_a_document_is_not_even_looked_up(self):
 		with patch("frappe.db.get_value") as get_value:
@@ -334,12 +339,24 @@ class TestOneCompanyChangesNothing(RoutingCase):
 				self.assertIsNone(routing.active())
 		get_value.assert_not_called()
 
-	def test_an_old_row_with_no_company_is_still_found(self):
+	def test_an_old_row_is_found_once_the_backfill_stamps_it(self):
+		"""Lookups always filter by company, so a blank row counts only after the patch stamps it."""
+		from tally_connector.patches.v1_0.backfill_sync_log_company import execute
+
 		row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "Old", "direction": "ERPNext to Tally", "status": "Synced", "tally_guid": "G"})
 		row.insert(ignore_permissions=True, ignore_links=True)
 		frappe.db.set_value("Tally Sync Log", row.name, "tally_company", "")
+		self.assertEqual(find_log("UOM", "Old"), "")
+		execute()
 		self.assertEqual(find_log("UOM", "Old"), row.name)
 		self.assertTrue(already_synced("UOM", "Old"))
+
+	def test_rows_of_another_company_are_not_this_companys(self):
+		row = frappe.get_doc({"doctype": "Tally Sync Log", "reference_doctype": "UOM", "reference_name": "Elsewhere", "direction": "ERPNext to Tally", "status": "Synced", "tally_guid": "G"})
+		row.insert(ignore_permissions=True, ignore_links=True)
+		frappe.db.set_value("Tally Sync Log", row.name, "tally_company", TALLY_B)
+		self.assertEqual(find_log("UOM", "Elsewhere"), "")
+		self.assertFalse(already_synced("UOM", "Elsewhere"))
 
 	def test_the_backfill_patch_stamps_only_blank_rows(self):
 		from tally_connector.patches.v1_0.backfill_sync_log_company import execute

@@ -154,9 +154,21 @@ class TestRefusals(unittest.TestCase):
 		args = dict(voucher_type="Purchase", date="2026-11-01", narration="n", party_ledger="P")
 		return M.TallyVoucher(**{**args, **kw})
 
-	def test_unproven_fields_are_refused_not_dropped(self):
+	def test_a_gst_header_on_an_accounting_view_is_refused_not_dropped(self):
 		with self.assertRaises(NotImplementedError):
-			R.render_import(self.voucher(gst=M.GstHeader(party_gstin="09AAACA1111A1ZQ")), "Co")
+			R.render_import(self.voucher(view=M.ACCOUNTING_VIEW, gst=M.GstHeader(party_gstin="09AAACA1111A1ZQ")), "Co")
+
+	def test_the_gst_header_on_an_invoice(self):
+		# The tags and order of a client's own Debit Note; Tally keeps them as sent.
+		header = M.GstHeader(registration_type="Regular", state="Dadra & Nagar Haveli and Daman & Diu", country="India", party_gstin="26AAACZ1234K1ZZ", place_of_supply="Maharashtra")
+		xml = R.render_import(self.voucher(gst=header), "Co")
+		expected = ["GSTREGISTRATIONTYPE>Regular<", "STATENAME>Dadra &amp; Nagar Haveli and Daman &amp; Diu<", "COUNTRYOFRESIDENCE>India<", "PARTYGSTIN>26AAACZ1234K1ZZ<", "PLACEOFSUPPLY>Maharashtra<"]
+		positions = [xml.index(tag) for tag in expected]
+		self.assertEqual(positions, sorted(positions))
+		self.assertLess(xml.index("PLACEOFSUPPLY>"), xml.index("<ISINVOICE>"))
+
+	def test_an_empty_header_writes_nothing(self):
+		self.assertEqual(R.render_import(self.voucher(gst=M.GstHeader()), "Co"), R.render_import(self.voucher(), "Co"))
 
 	def test_stock_lines_in_an_accounting_view_are_refused(self):
 		stock = M.InventoryLine("I", 1, "Nos", 1, 1, "P")

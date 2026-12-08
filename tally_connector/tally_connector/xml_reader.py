@@ -37,6 +37,10 @@ class LedgerRecord:
 	aliases: tuple[str, ...] = field(default_factory=tuple)
 	tax_type: str = ""
 	gst_duty_head: str = ""
+	tax_rate: float = 0.0
+	state: str = ""
+	registration_type: str = ""
+	country: str = ""
 
 
 def parse_companies(xml: str) -> list[CompanyRecord]:
@@ -190,6 +194,143 @@ def parse_godowns(xml: str) -> list[GroupRecord]:
 	return records
 
 
+@dataclass(frozen=True)
+class CurrencyRecord:
+	name: str  # Tally names a currency by its symbol: "$", "€", "₹"
+	expanded_symbol: str = ""  # "US Dollar"
+	mailing_name: str = ""
+
+
+def parse_currencies(xml: str) -> list[CurrencyRecord]:
+	"""Currency collection Export. CMPINFO has a <CURRENCY> count node with no name: it is skipped."""
+	root = _parse_xml(xml)
+	if root is None:
+		return []
+	records = []
+	for el in _find_all(root, "CURRENCY"):
+		name = _master_name(el)
+		if not name:
+			continue
+		records.append(
+			CurrencyRecord(
+				name=name,
+				expanded_symbol=_direct_text(el, "EXPANDEDSYMBOL"),
+				mailing_name=_direct_text(el, "MAILINGNAME"),
+			)
+		)
+	return records
+
+
+@dataclass
+class VoucherTypeRecord:
+	name: str
+	parent: str = ""  # the predefined type it belongs to: Sales, Purchase, Credit Note, ...
+	numbering_method: str = ""  # "Default", "Automatic", "Manual", ...
+	prevent_duplicates: bool = False
+
+
+def parse_voucher_types(xml: str) -> list[VoucherTypeRecord]:
+	"""VoucherType collection Export. CMPINFO's <VOUCHERTYPE> count node has no name: skipped."""
+	root = _parse_xml(xml)
+	if root is None:
+		return []
+	records = []
+	for el in _find_all(root, "VOUCHERTYPE"):
+		name = _master_name(el)
+		if not name:
+			continue
+		records.append(
+			VoucherTypeRecord(
+				name=name,
+				parent=_direct_text(el, "PARENT"),
+				numbering_method=_direct_text(el, "NUMBERINGMETHOD"),
+				prevent_duplicates=_direct_text(el, "PREVENTDUPLICATES").strip().casefold() == "yes",
+			)
+		)
+	return records
+
+
+@dataclass
+class PartyBalanceRecord:
+	name: str
+	parent: str = ""
+	balance: float = 0.0  # in the company's currency, debit positive
+	foreign: float = 0.0  # in ``currency``, debit positive; 0.0 for a ledger in the company's currency
+	currency: str = ""
+
+
+@dataclass
+class BillRecord:
+	name: str
+	ledger: str
+	bill_date: str = ""  # YYYY-MM-DD
+	balance: float = 0.0  # in the company's currency, debit positive
+	foreign: float = 0.0
+	currency: str = ""
+	is_advance: bool = False
+
+
+def _debit_positive(value: str) -> tuple[float, float, str]:
+	"""Tally writes a debit balance negative; the comparison wants debit positive."""
+	amount, foreign, currency = parse_tally_amount(value)
+	return -amount, -foreign, currency
+
+
+def parse_company_counters(xml: str) -> dict[str, int]:
+	"""Loaded company -> its AltVchId. A company without a readable counter is left out."""
+	root = _parse_xml(xml)
+	if root is None:
+		return {}
+	out = {}
+	for el in _find_all(root, "COMPANY"):
+		name = _attr(el, "NAME") or _master_name(el)
+		value = _direct_text(el, "ALTVCHID").strip()
+		if name and value.lstrip("-").isdigit():
+			out[name] = int(value)
+	return out
+
+
+def parse_party_balances(xml: str) -> list[PartyBalanceRecord]:
+	"""Ledger collection with ClosingBalance. CMPINFO's <LEDGER> count node has no name: skipped."""
+	root = _parse_xml(xml)
+	if root is None:
+		return []
+	records = []
+	for el in _find_all(root, "LEDGER"):
+		name = _master_name(el)
+		if not name:
+			continue
+		balance, foreign, currency = _debit_positive(_direct_text(el, "CLOSINGBALANCE"))
+		records.append(PartyBalanceRecord(name, _direct_text(el, "PARENT"), balance, foreign, currency))
+	return records
+
+
+def parse_bills(xml: str) -> list[BillRecord]:
+	"""Bills collection: one row per open bill, PARENT is the party ledger."""
+	root = _parse_xml(xml)
+	if root is None:
+		return []
+	records = []
+	for el in _find_all(root, "BILL"):
+		name = _direct_text(el, "NAME") or _attr(el, "NAME")
+		ledger = _direct_text(el, "PARENT")
+		if not name or not ledger:
+			continue
+		balance, foreign, currency = _debit_positive(_direct_text(el, "CLOSINGBALANCE"))
+		records.append(
+			BillRecord(
+				name=name,
+				ledger=ledger,
+				bill_date=_iso_date(_direct_text(el, "BILLDATE")),
+				balance=balance,
+				foreign=foreign,
+				currency=currency,
+				is_advance=_direct_text(el, "ISADVANCE").strip().casefold() == "yes",
+			)
+		)
+	return records
+
+
 def parse_ledgers(xml: str) -> list[LedgerRecord]:
 	root = _parse_xml(xml)
 	if root is None:
@@ -217,6 +358,10 @@ def parse_ledgers(xml: str) -> list[LedgerRecord]:
 				aliases=aliases,
 				tax_type=_direct_text(el, "TAXTYPE"),
 				gst_duty_head=_direct_text(el, "GSTDUTYHEAD"),
+				tax_rate=_as_amount(_direct_text(el, "RATEOFTAXCALCULATION")),
+				state=_choice(_direct_text(el, "LEDSTATENAME")),
+				registration_type=_choice(_direct_text(el, "GSTREGISTRATIONTYPE")),
+				country=_choice(_direct_text(el, "COUNTRYOFRESIDENCE")),
 			)
 		)
 	return records
@@ -229,13 +374,18 @@ class BillAllocation:
 	amount: float  # absolute value
 	signed_amount: float = 0.0  # same convention as VoucherLedgerEntry.amount: debit positive
 	bill_date: str = ""  # YYYY-MM-DD, date of the *bill* being settled (not the voucher); "" for On Account
+	foreign_amount: float = 0.0  # absolute, in the line's foreign currency; 0.0 for a bill in ₹
 
 
 @dataclass(frozen=True)
 class VoucherLedgerEntry:
 	ledger: str
-	amount: float  # debit positive, credit negative
+	amount: float  # debit positive, credit negative; in the company's currency
 	bills: tuple[BillAllocation, ...] = field(default_factory=tuple)
+	# A line Tally holds in a foreign currency ("-10500.00 $ @ ₹ 94.476/ $ = -₹ 991998.00"): the
+	# currency symbol and the amount in it, same sign as ``amount``. "" and 0.0 for a line in ₹.
+	currency: str = ""
+	foreign_amount: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -280,9 +430,10 @@ def parse_vouchers(xml: str) -> list[VoucherRecord]:
 				BillAllocation(
 					name=_direct_text(b, "NAME"),
 					bill_type=_direct_text(b, "BILLTYPE"),
-					amount=abs(_as_amount(_direct_text(b, "AMOUNT"))),
-					signed_amount=-_as_amount(_direct_text(b, "AMOUNT")),
+					amount=abs(parse_tally_amount(_direct_text(b, "AMOUNT"))[0]),
+					signed_amount=-parse_tally_amount(_direct_text(b, "AMOUNT"))[0],
 					bill_date=_iso_date(_direct_text(b, "BILLDATE") or _direct_text(b, "BILLCREATIONDATE")),
+					foreign_amount=abs(parse_tally_amount(_direct_text(b, "AMOUNT"))[1]),
 				)
 				for b in list(child)
 				# On Account has a BILLTYPE but no NAME; the empty block Tally puts on a bank/cash
@@ -290,8 +441,11 @@ def parse_vouchers(xml: str) -> list[VoucherRecord]:
 				if _localname(b).upper() == "BILLALLOCATIONS.LIST"
 				and (_direct_text(b, "NAME") or _direct_text(b, "BILLTYPE"))
 			)
+			base, foreign, currency = parse_tally_amount(_direct_text(child, "AMOUNT"))
 			entries.append(
-				VoucherLedgerEntry(ledger=ledger, amount=-_as_amount(_direct_text(child, "AMOUNT")), bills=bills)
+				VoucherLedgerEntry(
+					ledger=ledger, amount=-base, bills=bills, currency=currency, foreign_amount=-foreign if currency else 0.0
+				)
 			)
 		records.append(
 			VoucherRecord(
@@ -317,6 +471,52 @@ def _iso_date(value: str) -> str:
 	if len(digits) == 8 and digits.isdigit():
 		return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
 	return digits
+
+
+@dataclass(frozen=True)
+class MasterRecord:
+	"""One master from an Object export."""
+
+	name: str
+	parent: str = ""
+	guid: str = ""
+	masterid: str = ""
+	gstin: str = ""
+	base_unit: str = ""
+	is_batchwise: bool = False
+
+
+def parse_master_object(xml: str, tally_type: str) -> MasterRecord | None:
+	"""
+	The master in an Object export, or None when Tally holds none.
+
+	None covers "<ERRORMSG>Could not find ...", and the nameless object Tally returns for an
+	unknown company. Telling those two apart is the caller's job.
+	"""
+	root = _parse_xml(xml)
+	if root is None:
+		return None
+	for el in _find_all(root, tally_type.upper()):
+		name = _master_name(el).strip()
+		if not name:
+			continue
+		parent = _direct_text(el, "PARENT").strip()
+		return MasterRecord(
+			name=name,
+			parent="" if parent in {"", "Primary"} else parent,
+			guid=_direct_text(el, "GUID").strip(),
+			masterid=_direct_text(el, "MASTERID").strip(),
+			gstin=(_direct_text(el, "PARTYGSTIN") or "").strip().upper().replace(" ", ""),
+			base_unit=_direct_text(el, "BASEUNITS").strip(),
+			is_batchwise=_as_bool(_direct_text(el, "ISBATCHWISEON")),
+		)
+	return None
+
+
+def is_not_found_reply(xml: str) -> bool:
+	"""Tally's answer to an Object export of a name it does not hold."""
+	text = (xml or "").strip()
+	return text.upper().startswith("<ERRORMSG>") and "could not find" in text.lower()
 
 
 def inspect_response(xml: str) -> tuple[str, list[str]]:
@@ -454,8 +654,39 @@ def _aliases(element, primary: str) -> tuple[str, ...]:
 	return tuple(aliases)
 
 
+def _choice(value: str) -> str:
+	"""A Tally list value without its marker character: "\x04 Unknown" (exported as &#4;) becomes "Unknown"."""
+	return re.sub(r"^(?:&#4;|\x04)\s*", "", (value or "").strip()).strip()
+
+
 def _as_bool(value: str) -> bool:
 	return (value or "").strip().lower() in {"yes", "true", "1"}
+
+
+def _signed_number(text: str) -> float:
+	"""The first number in ``text``, negative when a minus comes before it ("-₹ 991998.00" is -991998)."""
+	match = re.search(r"\d+(?:\.\d+)?", text or "")
+	if not match:
+		return 0.0
+	value = float(match.group(0))
+	return -value if "-" in text[: match.start()] else value
+
+
+def parse_tally_amount(value: str) -> tuple[float, float, str]:
+	"""
+	(amount in the company's currency, foreign amount, currency symbol) of a voucher AMOUNT.
+
+	A foreign currency line reads "-10500.00 $ @ ₹ 94.476/ $ = -₹ 991998.00" (live, a client; over UTF-8
+	the ₹ came back as "?"). The amount in the company's currency is the part after "=". Taking the
+	first number instead read the dollars as rupees. A plain "-991998.00" has no currency.
+	"""
+	raw = (value or "").replace(",", "").strip()
+	if "=" not in raw or "@" not in raw:
+		return _as_amount(raw), 0.0, ""
+	left, right = raw.rsplit("=", 1)
+	foreign_part = left.split("@", 1)[0]
+	currency = re.sub(r"[-\d.\s]", "", foreign_part)
+	return _signed_number(right), _signed_number(foreign_part), currency or "?"
 
 
 def _as_amount(value: str) -> float:

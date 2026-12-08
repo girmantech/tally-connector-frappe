@@ -9,3 +9,6 @@ tally_connector.patches.v1_0.migrate_host_port_to_base_url
 tally_connector.patches.v1_0.migrate_single_company_to_company_map
 tally_connector.patches.v1_0.split_tally_masterid
 tally_connector.patches.v1_0.backfill_sync_log_company
+tally_connector.patches.v1_0.set_create_missing_masters_default
+tally_connector.patches.v1_0.fix_sync_rule_directions
+tally_connector.patches.v1_0.skip_old_master_refusals

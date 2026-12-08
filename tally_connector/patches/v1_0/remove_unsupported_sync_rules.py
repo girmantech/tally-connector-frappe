@@ -12,7 +12,19 @@ Re-add the option and the row when the document is implemented.
 
 import frappe
 
-SUPPORTED = ("Supplier", "Customer", "Item Group", "UOM", "Item", "Purchase Invoice", "Debit Note", "Payment Entry (Pay)")
+SUPPORTED = (
+	"Supplier",
+	"Customer",
+	"Item Group",
+	"UOM",
+	"Item",
+	"Purchase Invoice",
+	"Debit Note",
+	"Sales Invoice",
+	"Credit Note",
+	"Payment Entry (Pay)",
+	"Payment Entry (Receive)",
+)
 
 
 def execute():

@@ -10,13 +10,15 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import flt, now_datetime
 
 from tally_connector.tally_connector.sync.matching import (
+	AMBIGUOUS,
 	MAPPED,
 	ErpRecord,
 	MatchDecision,
 	match_erp_record,
+	normalize_name,
 )
 from tally_connector.tally_connector.sync.outbox import MappingError, get_settings
 from tally_connector.tally_connector.xml_reader import LedgerRecord
@@ -195,6 +197,177 @@ def resolve_mapped_ledgers(
 	return found
 
 
+RATE_MAP_DOCTYPE = "Tally Tax Ledger Map"
+RATE_PRECISION = 3
+
+
+def row_rate_shares(doc, tax) -> list[tuple[float, float]]:
+	"""
+	(GST rate, part of the row's base tax amount) for one tax row. An invoice with items at
+	9% and 2.5% has one CGST row; ERPNext keeps the item-wise breakup in item_wise_tax_details. The
+	breakup only gives the proportions (its currency is not relied on); the parts add up exactly to
+	the row's base amount, the rounding difference going to the largest part. A row with no breakup
+	is one part at the row's rate.
+	"""
+	total = flt(tax.base_tax_amount_after_discount_amount, 2)
+	by_rate: dict[float, float] = {}
+	for detail in doc.get("item_wise_tax_details") or []:
+		if tax.get("name") and detail.get("tax_row") == tax.name:
+			rate = flt(detail.rate, RATE_PRECISION)
+			by_rate[rate] = by_rate.get(rate, 0.0) + flt(detail.amount)
+	weight = sum(by_rate.values())
+	if len(by_rate) <= 1 or not weight:
+		return [(next(iter(by_rate), flt(tax.get("rate"), RATE_PRECISION)), total)]
+	ordered = sorted(by_rate.items(), key=lambda pair: abs(pair[1]))
+	parts, allotted = [], 0.0
+	for index, (rate, amount) in enumerate(ordered):
+		part = flt(total - allotted, 2) if index == len(ordered) - 1 else flt(total * amount / weight, 2)
+		allotted += part
+		parts.append((rate, part))
+	return parts
+
+
+def rate_ledgers(account: str, tally_company: str) -> dict[float, str]:
+	"""The Tally ledger for each GST rate of one tax account (Tally Tax Ledger Map), {} when it has none."""
+	return {
+		flt(row.gst_rate, RATE_PRECISION): row.tally_ledger_name
+		for row in frappe.get_all(
+			RATE_MAP_DOCTYPE,
+			filters={"tally_company": tally_company, "account": account},
+			fields=["gst_rate", "tally_ledger_name"],
+		)
+	}
+
+
+def resolve_tax_lines(doc, taxes, tally_company: str) -> list[list[tuple[str, float]]]:
+	"""
+	For each tax row, in order: [(Tally ledger, base amount)]. A rate with a Tally Tax Ledger Map row
+	goes to that ledger (a client keeps "CGST Purchase @ 9%" and the like); any other part goes to the
+	account's own Tally Ledger Map row, resolved together through resolve_mapped_ledgers, so an
+	account with no rate rows behaves exactly as before and every gap is listed at once.
+	"""
+	plans, needs_default = [], set()
+	for tax in taxes:
+		by_rate = rate_ledgers(tax.account_head, tally_company)
+		if by_rate:
+			plan = [(by_rate.get(rate), amount) for rate, amount in row_rate_shares(doc, tax)]
+		else:
+			plan = [(None, flt(tax.base_tax_amount_after_discount_amount, 2))]
+		if any(ledger is None for ledger, _amount in plan):
+			needs_default.add(("Account", tax.account_head))
+		plans.append((tax, plan))
+	defaults = resolve_mapped_ledgers(sorted(needs_default), tally_company=tally_company) if needs_default else {}
+	resolved = []
+	for tax, plan in plans:
+		parts: dict[str, float] = {}
+		for ledger, amount in plan:
+			ledger = ledger or defaults[("Account", tax.account_head)]
+			parts[ledger] = flt(parts.get(ledger, 0.0) + amount, 2)
+		resolved.append(list(parts.items()))
+	return resolved
+
+
+# GST Settings account type -> the word a client-style rate ledgers carry ("CGST Purchase @ 9%").
+GST_ACCOUNT_SIDE = {
+	"Input": "purchase",
+	"Purchase Reverse Charge": "purchase",
+	"Output": "sales",
+	"Sales Reverse Charge": "sales",
+	"Output Refund": "sales",
+}
+GST_ACCOUNT_HEADS = {
+	"cgst_account": "CGST",
+	"sgst_account": "SGST/UTGST",
+	"igst_account": "IGST",
+	"cess_account": "Cess",
+}
+
+
+def suggest_rate_maps(tally_company: str, erp_company: str = "") -> dict:
+	"""
+	Auto-Match for rate-wise GST ledgers. For each GST account of GST Settings and each rate a Tally GST
+	ledger carries (Percentage of Calculation), the one ledger with the same duty head, that rate and
+	"Purchase" or "Sales" in its name, as the account's side. Two such ledgers: left for a person.
+	Existing rows, typed by hand or not, are kept.
+	"""
+	stats = {"created": 0, "ambiguous": 0, "kept": 0}
+	if not frappe.db.exists("DocType", "GST Account"):
+		return stats
+	ledgers = frappe.get_all(
+		"Tally Ledger",
+		filters={"tally_company": tally_company, "is_present": 1, "tax_type": "GST", "tax_rate": [">", 0]},
+		fields=["ledger_name", "gst_duty_head", "tax_rate"],
+	)
+	filters = {"parenttype": "GST Settings"}
+	if erp_company:
+		filters["company"] = erp_company
+	for row in frappe.get_all("GST Account", filters=filters, fields=["account_type", *GST_ACCOUNT_HEADS]):
+		side = GST_ACCOUNT_SIDE.get(row.account_type)
+		if not side:
+			continue
+		for field, head in GST_ACCOUNT_HEADS.items():
+			account = row.get(field)
+			if not account:
+				continue
+			by_rate: dict[float, list[str]] = {}
+			for ledger in ledgers:
+				if (ledger.gst_duty_head or "") == head and side in (ledger.ledger_name or "").casefold():
+					by_rate.setdefault(flt(ledger.tax_rate, RATE_PRECISION), []).append(ledger.ledger_name)
+			for rate, names in by_rate.items():
+				key = make_unique_key(tally_company, account, f"{rate:g}")
+				if frappe.db.exists(RATE_MAP_DOCTYPE, {"unique_key": key}):
+					stats["kept"] += 1
+					continue
+				if len(names) != 1:
+					stats["ambiguous"] += 1
+					continue
+				frappe.get_doc(
+					{
+						"doctype": RATE_MAP_DOCTYPE,
+						"account": account,
+						"gst_rate": rate,
+						"tally_company": tally_company,
+						"tally_ledger_name": names[0],
+						"mapping_source": "Auto Matched",
+					}
+				).insert(ignore_permissions=True)
+				stats["created"] += 1
+	return stats
+
+
+def tally_currency(erp_currency: str, tally_company: str) -> str:
+	"""
+	Tally's name for an ERPNext currency. Tally names a currency by its symbol ("$", "€",
+	"₹"; a client's Tally and POC), the same symbol ERPNext keeps on the Currency. A Tally currency
+	whose formal name is the ISO code ("INR") is matched too. ERPNext's Currency Name is the code
+	("USD"), not "US Dollar". Read from the Tally Currency mirror (Discover Ledgers); refused unless
+	exactly one matches.
+	"""
+	def norm(value):
+		return " ".join((value or "").split()).casefold()
+
+	currency = frappe.get_cached_value("Currency", erp_currency, ["currency_name", "symbol"], as_dict=True) or {}
+	symbol = (currency.get("symbol") or "").strip()
+	rows = frappe.get_all(
+		"Tally Currency",
+		filters={"tally_company": tally_company, "is_present": 1},
+		fields=["currency_name", "expanded_symbol", "mailing_name"],
+	)
+	codes = {norm(erp_currency), norm(currency.get("currency_name"))} - {""}
+	hits = {r.currency_name for r in rows if symbol and r.currency_name == symbol}
+	hits |= {r.currency_name for r in rows if norm(r.expanded_symbol) in codes or norm(r.mailing_name) in codes}
+	if len(hits) == 1:
+		return hits.pop()
+	if not hits:
+		raise MappingError(
+			_(
+				"Currency {0} is not among Tally company {1}'s currencies. Create it in Tally with the "
+				"symbol \"{2}\", then run Discover Ledgers in Tally Settings."
+			).format(erp_currency, tally_company, symbol or erp_currency)
+		)
+	raise MappingError(_("Currency {0} matches several Tally currencies: {1}.").format(erp_currency, sorted(hits)))
+
+
 def load_mirror_ledgers(tally_company: str) -> list[LedgerRecord]:
 	rows = frappe.get_all(
 		"Tally Ledger",
@@ -367,13 +540,128 @@ def run_auto_match(*, tally_company: str | None = None, erp_company: str | None 
 		frappe.throw(_("Discover Tally ledgers first (Tally Settings → Discover Ledgers)."))
 
 	stats = {"mapped": 0, "unmapped": 0, "ambiguous": 0, "skipped": 0, "total": 0}
-	for erp in iter_erp_records(erp_company or None):
+	pairs = [(erp, match_erp_record(erp, ledgers)) for erp in iter_erp_records(erp_company or None)]
+	for erp, decision in _settle_shared_ledgers(pairs, company):
 		stats["total"] += 1
-		decision = match_erp_record(erp, ledgers)
-		apply_decision(erp, decision, company)
+		try:
+			apply_decision(erp, decision, company)
+		except frappe.ValidationError as exc:
+			# One record that cannot be saved must not abort (and roll back) the whole run.
+			stats["skipped"] += 1
+			frappe.log_error(title="Tally Auto-Match skipped a record", message=f"{erp.doctype} {erp.name}: {exc}")
+			continue
 		key = decision.status.lower()
 		if key in stats:
 			stats[key] += 1
 		else:
 			stats["skipped"] += 1
+	stats["rate_ledgers"] = suggest_rate_maps(company, erp_company)
+	stats["godowns"] = suggest_godown_maps(company, erp_company)
 	return stats
+
+
+def _godown_key(name: str) -> str:
+	return " ".join((name or "").casefold().split())
+
+
+def suggest_godown_maps(tally_company: str, erp_company: str = "") -> dict:
+	"""
+	Auto-Match for godowns: a Warehouse whose name, without ERPNext's " - <company abbr>" suffix, is
+	the name of exactly one Tally godown (case and spacing ignored). Existing rows, typed by hand or not, are
+	kept. ``unmatched`` names the leaf warehouses left without a row: once a company has any Godown Map row,
+	a voucher from an unmapped warehouse is refused (resolve_godown), so they are reported, not hidden.
+	"""
+	stats = {"created": 0, "kept": 0, "ambiguous": 0, "unmatched": []}
+	godowns: dict[str, list[str]] = {}
+	for name in frappe.get_all(
+		"Tally Godown", filters={"tally_company": tally_company, "is_present": 1}, pluck="godown_name"
+	):
+		godowns.setdefault(_godown_key(name), []).append(name)
+	if not godowns:
+		return stats
+	filters = {"is_group": 0, "disabled": 0}
+	if erp_company:
+		filters["company"] = erp_company
+	abbrs = dict(frappe.get_all("Company", fields=["name", "abbr"], as_list=True))
+	for wh in frappe.get_all("Warehouse", filters=filters, fields=["name", "warehouse_name", "company"], order_by="name"):
+		if frappe.db.exists("Tally Godown Map", {"tally_company": tally_company, "warehouse": wh.name}):
+			stats["kept"] += 1
+			continue
+		suffix = f" - {abbrs.get(wh.company) or ''}"
+		bare = wh.name[: -len(suffix)] if abbrs.get(wh.company) and wh.name.endswith(suffix) else (wh.warehouse_name or wh.name)
+		names = godowns.get(_godown_key(bare), [])
+		if len(names) > 1:
+			stats["ambiguous"] += 1
+			stats["unmatched"].append(wh.name)
+			continue
+		if not names:
+			stats["unmatched"].append(wh.name)
+			continue
+		frappe.get_doc(
+			{"doctype": "Tally Godown Map", "warehouse": wh.name, "tally_company": tally_company, "tally_godown_name": names[0]}
+		).insert(ignore_permissions=True)
+		stats["created"] += 1
+	return stats
+
+
+def _settle_shared_ledgers(pairs: list[tuple[ErpRecord, MatchDecision]], tally_company: str) -> list[tuple[ErpRecord, MatchDecision]]:
+	"""
+	A Customer or Supplier maps one-to-one to a Tally ledger (inbound payments find the party from it).
+	Two parties often share a GSTIN (branches, an old and a new name), so both match the same ledger.
+
+	Never pick a winner by guessing. Who keeps the ledger:
+	  1. a party already mapped to it by hand or CSV (that row is protected), else
+	  2. the one party whose own name is the ledger's name (after normalising), else
+	  3. nobody: all of them become Ambiguous, naming each other.
+	The others become Ambiguous with a note saying who holds it or who also matched.
+	"""
+	protected = {
+		(row.tally_ledger_name or "").casefold(): (row.erp_doctype, row.erp_name)
+		for row in frappe.get_all(
+			"Tally Ledger Map",
+			filters={
+				"tally_company": tally_company,
+				"status": MAPPED,
+				"erp_doctype": ["in", ["Customer", "Supplier"]],
+				"mapping_source": ["in", sorted(PROTECTED_SOURCES)],
+			},
+			fields=["erp_doctype", "erp_name", "tally_ledger_name"],
+		)
+	}
+
+	claimants: dict[str, list[int]] = {}
+	for index, (erp, decision) in enumerate(pairs):
+		if decision.status == MAPPED and erp.doctype in ("Customer", "Supplier"):
+			claimants.setdefault(decision.tally_ledger_name.casefold(), []).append(index)
+
+	settled = list(pairs)
+	for key, indexes in claimants.items():
+		holder = protected.get(key)
+		if len(indexes) == 1 and (not holder or holder == (pairs[indexes[0]][0].doctype, pairs[indexes[0]][0].name)):
+			continue
+		ledger = pairs[indexes[0]][1].tally_ledger_name
+		if holder:
+			winner = next((i for i in indexes if (pairs[i][0].doctype, pairs[i][0].name) == holder), None)
+		else:
+			by_name = [i for i in indexes if normalize_name(pairs[i][0].display_name) == normalize_name(ledger) or normalize_name(pairs[i][0].name) == normalize_name(ledger)]
+			winner = by_name[0] if len(by_name) == 1 else None
+		for i in indexes:
+			if i == winner:
+				continue
+			others = [f"{pairs[j][0].doctype} {pairs[j][0].name}" for j in indexes if j != i]
+			if holder and not winner:
+				others = [f"{holder[0]} {holder[1]}"]
+			why = (
+				f"Tally ledger '{ledger}' is already taken by {', '.join(others)}."
+				if winner is not None or holder
+				else f"Tally ledger '{ledger}' also matched {', '.join(others)}, and none of them has that exact name."
+			)
+			settled[i] = (
+				pairs[i][0],
+				MatchDecision(
+					status=AMBIGUOUS,
+					candidates=(ledger,),
+					reason=why + " Set this record's Tally Ledger Name to its own ledger, or leave it unmapped.",
+				),
+			)
+	return settled

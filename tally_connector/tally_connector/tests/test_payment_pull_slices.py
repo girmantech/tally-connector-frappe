@@ -63,15 +63,18 @@ class TestPullPayments(unittest.TestCase):
 		self.settings = frappe._dict(
 			enabled=1,
 			tally_company="Test Tally Co",
-			inbound_payments_from="2026-09-01",
+			inbound_payments_from="2026-09-06",
 			sync_rules=[frappe._dict(document=P.RULE_DOCUMENT, direction=P.DIRECTION_TALLY_TO_ERP, enabled=1)],
 		)
 		self.processed = []
 		self.cursor = []
 		for target, new in (
 			(P, ("nowdate", lambda: TODAY)),
-			(P, ("process_payment_voucher", lambda v, s, raw_response="": self.processed.append(v.guid) or "created")),
-			(P, ("_touch_cursor", lambda company, when: self.cursor.append(company))),
+			(P, ("process_payment_voucher", lambda v, s, raw_response="", side="Pay": self.processed.append(v.guid) or "created")),
+			# No counter stored yet, so a pull reads the whole range in slices (the Full read).
+			(P, ("_company_counter", lambda client, company: (100, ""))),
+			(P, ("_cursor", lambda company, side: {})),
+			(P, ("_save_cursor", lambda company, side, result="", counter=None, recheck_on=None: counter is not None and self.cursor.append(company))),
 			(P, ("_flag_deleted_vouchers", lambda *a, **k: 0)),
 		):
 			p = patch.object(target, new[0], new[1])
@@ -142,14 +145,12 @@ class TestPullPayments(unittest.TestCase):
 		self.assertEqual(self.cursor, [])
 
 	def test_a_voucher_outside_its_slice_is_ignored_and_counted(self):
-		# First slice is 1-10 Sep. Tally answers with a voucher dated 20 Oct as well.
+		# First slice is 6-15 Sep. Tally answers with a voucher dated 20 Oct as well.
 		client = FakeClient(
 			ok(vouchers_xml(("inside", "20260908"), ("leak", "20261020"))),
 			*[ok(vouchers_xml()) for _ in range(4)],
 		)
-		self.settings.inbound_payments_from = "2026-09-01"
-		with patch.object(P, "LOOKBACK_DAYS", 45):
-			result = self.pull(client)
+		result = self.pull(client)
 		self.assertEqual(self.processed, ["inside"])
 		self.assertEqual(result["out_of_window"], 1)
 		self.assertIn("ignored", result["message"])

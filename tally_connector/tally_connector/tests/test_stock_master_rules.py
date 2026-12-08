@@ -72,11 +72,12 @@ class TestStockMasterRules(IntegrationTestCase):
 		M.on_update(frappe._dict(doctype="Item", name="X-Item"))
 		spies["sync_item"].assert_not_called()
 
-	def test_a_rule_for_the_other_direction_does_not_push(self):
-		rows = rules()
+	def test_a_rule_cannot_point_the_other_way(self):
+		# An Item only goes from ERPNext to Tally; saving the settings sets the direction.
+		rows = [r for r in rules() if r["document"] != "Item"]
 		rows.append({"document": "Item", "direction": "Tally to ERPNext", "enabled": 1})
-		with self.assertRaises(frappe.ValidationError):
-			configure_settings(sync_rules=rows)  # inbound is only for payments: refused on save
+		settings = configure_settings(sync_rules=rows)
+		self.assertEqual(next(r.direction for r in settings.sync_rules if r.document == "Item"), "ERPNext to Tally")
 
 	def test_the_three_documents_can_be_chosen_in_the_rule_list(self):
 		# Proves the Select options reached the database (needs migrate on the site).

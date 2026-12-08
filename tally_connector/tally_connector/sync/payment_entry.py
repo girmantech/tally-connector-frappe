@@ -11,10 +11,12 @@ from tally_connector.tally_connector.sync import documents
 from tally_connector.tally_connector.sync.outbox import (
 	MappingError,
 	already_synced,
+	narration_with_remote_id,
 	payment_rule_document,
 	strip_copied_tally_identity,
+	voucher_remote_id,
 )
-from tally_connector.tally_connector.xml_builder import make_remote_id, payment_voucher
+from tally_connector.tally_connector.xml_builder import payment_voucher
 
 DOCTYPE = "Payment Entry"
 
@@ -130,12 +132,11 @@ def build_payment_payload(pe, settings) -> dict:
 	# we know the rest of the voucher is postable.
 	cash_ledger = resolve_cash_ledger(pe, settings)
 	party_ledger, waiting_on_sync_log = resolve_party_or_queue_master(pe, settings)
-	remote_id = make_remote_id(settings.tally_company, pe.name)
+	remote_id = voucher_remote_id("Payment Entry", pe.name, settings.tally_company)
 	narration = pe.remarks or f"ERPNext Payment Entry {pe.name}"
 	if pe.name not in narration:
 		narration = f"{pe.name}: {narration}"
-	if remote_id not in narration:
-		narration = f"{narration} [{remote_id}]"
+	narration = narration_with_remote_id(narration, remote_id)
 
 	return {
 		"company": settings.tally_company,
@@ -143,7 +144,7 @@ def build_payment_payload(pe, settings) -> dict:
 		"cash_ledger": cash_ledger,
 		"amount": amount,
 		"date": str(pe.posting_date),
-		"narration": narration[:250],
+		"narration": narration,
 		"remote_id": remote_id,
 		"payment_entry": pe.name,
 		"payment_type": pe.payment_type,

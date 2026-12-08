@@ -171,7 +171,7 @@ class TestReadBackInOutbox(IntegrationTestCase):
 
 		def flaky(*a, **kw):
 			calls["n"] += 1
-			if calls["n"] == 2:  # the read-back
+			if calls["n"] == 3:  # the read-back (after the company check and the post)
 				self.tally.raise_timeout = True
 			try:
 				return original(*a, **kw)

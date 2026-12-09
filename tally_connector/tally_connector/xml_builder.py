@@ -208,8 +208,7 @@ def build_voucher_cancel_xml(
 	Cancelling rather than deleting is deliberate: Tally keeps the voucher with entries
 	voided, which preserves the audit trail on both sides.
 
-	Verified live for Payment vouchers (standalone tally_connector
-	docs/PHASE_0A_IMPLEMENTATION.md item 5): Tally answers ALTERED=1 with the same LASTVCHID
+	Verified live for Payment vouchers: Tally answers ALTERED=1 with the same LASTVCHID
 	and ERRORS=0, and a repeat cancel is idempotent. Verified live for Purchase vouchers too
 	(the response is the same, and the voucher shows Cancelled).
 	"""
@@ -585,8 +584,7 @@ def build_payment_vouchers_export_xml(
 
 	FETCH must name the internal method AllLedgerEntries -- not "ALLLEDGERENTRIES.LIST", which is
 	only how Tally labels the list in its output. With the .LIST name Tally returns the ledger
-	lines without their BILLALLOCATIONS NAME/BILLTYPE. Verified live (
-	request shape in tally_connector/docs/method/TALLY_PULL_SPIKE.md).
+	lines without their BILLALLOCATIONS NAME/BILLTYPE. Verified live against TallyPrime.
 	"""
 	company_xml = xml_text(company)
 	from_xml = xml_text(tally_date(from_date))
@@ -992,9 +990,8 @@ def build_companies_collection_xml() -> str:
 	"""
 	List companies Tally will name in XML.
 
-	Do not set SVCURRENTCOMPANY — a wrong name hangs Tally. Proven envelope:
-	docs/method/artifacts/mc0_list_companies_request.xml. Returns loaded companies
-	after a restart; names must be used exactly as returned.
+	Do not set SVCURRENTCOMPANY — a wrong name hangs Tally. This envelope is verified
+	live. Returns loaded companies after a restart; names must be used exactly as returned.
 	"""
 	return """<ENVELOPE>
 	<HEADER>

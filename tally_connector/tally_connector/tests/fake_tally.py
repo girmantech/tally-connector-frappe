@@ -323,8 +323,7 @@ class FakeTally:
 		)
 
 	def _export_companies(self) -> FakeResponse:
-		"""Shape of a real TallyPrime 7.1 ListOfCompanies reply, incl. the CMPINFO count node
-		(tally_connector docs/method/artifacts/mc6_list_companies_response.xml)."""
+		"""Shape of a real TallyPrime 7.1 ListOfCompanies reply, incl. the CMPINFO count node."""
 		rows = "".join(
 			f'<COMPANY NAME="{_xml(name)}" RESERVEDNAME=""><NAME TYPE="String">{_xml(name)}</NAME>'
 			f'<ALTVCHID TYPE="Number"> {self._next_id}</ALTVCHID></COMPANY>'

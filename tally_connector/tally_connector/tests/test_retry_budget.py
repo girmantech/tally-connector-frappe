@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """
-Regression tests for the retry budget split (docs/PHASE_0A_IMPLEMENTATION.md item 4).
+Regression tests for the retry budget split.
 
 The defect: every retryable failure consumed the same per-document attempt budget, so a
 gateway outage longer than the backoff window (1+2+5+15+30+60x4 minutes, just under five

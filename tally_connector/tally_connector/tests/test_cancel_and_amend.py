@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """
-Regression tests for cancel handling (docs/PHASE_0A_IMPLEMENTATION.md item 5).
+Regression tests for cancel handling.
 
 The defect: cancelling a synced Payment Entry only wrote a note, so the voucher stayed
 live in Tally forever. Combined with amend -- which produces a new document name and so a

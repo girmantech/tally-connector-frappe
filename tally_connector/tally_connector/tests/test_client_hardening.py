@@ -1,7 +1,7 @@
 # Copyright (c) 2026, GirmanTech and contributors
 # For license information, please see license.txt
 
-"""Regression tests for the Phase 0A transport hardening (see docs/PHASE_0A_IMPLEMENTATION.md)."""
+"""Regression tests for the transport hardening: timeouts, retries and error messages."""
 
 import unittest
 from unittest.mock import patch

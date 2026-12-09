@@ -4,62 +4,34 @@
 
 **ERPNext and TallyPrime in step, without double entry.**
 
-Send masters and vouchers from ERPNext to Tally, verify what Tally actually saved, and bring Tally payments back, for businesses that run on both.
-
 ![Frappe v16](https://img.shields.io/badge/Frappe-v16-0089FF)
 ![ERPNext v16](https://img.shields.io/badge/ERPNext-v16-0089FF)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 </div>
 
 ![Tally Connector workspace](.github/screenshots/workspace.jpg)
 
-## One invoice, both systems
+Tally Connector is a Frappe app for businesses that run operations in ERPNext while their accountant keeps the books in TallyPrime. Invoices go to Tally when they are submitted, payments entered in Tally come back as Payment Entries, and a report compares every party's balance on both sides.
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<b>Purchase Invoice in ERPNext</b><br/><br/>
-<img src=".github/screenshots/erpnext-purchase-invoice.png" alt="Purchase Invoice in ERPNext with CGST and SGST"/>
-</td>
-<td width="50%" valign="top">
-<b>The same voucher in TallyPrime</b><br/><br/>
-<img src=".github/screenshots/tally-purchase-voucher.png" alt="Matching Purchase voucher in TallyPrime"/>
-</td>
-</tr>
-</table>
+## Key features
+
+- **Sales and purchases to Tally.** Sales and Purchase Invoices, Credit and Debit Notes, with the customers, suppliers, items and units they need.
+- **Payments back from Tally.** Receipts and payments entered in Tally become Payment Entries, allocated to the invoice bill by bill.
+- **GST.** CGST, SGST and IGST on rate-wise Tally ledgers, with the party's GSTIN and place of supply. Works with India Compliance.
+- **Verified, not assumed.** Every voucher is read back from Tally and compared with what was sent before it is marked Synced. A tax row mapped to the wrong GST ledger is refused before anything is posted.
+- **Fits your Tally.** Custom voucher types, manual or automatic numbering, godowns, batches, foreign currency and several companies.
+- **Masters already in Tally.** Parties, items and units are matched to existing Tally masters first; whether missing ones are created is your choice.
+- **Balance check.** The Tally Balance Comparison report sets each party's balance in ERPNext beside its balance in Tally.
 
 ## What it syncs
 
-| Data | Direction | Trigger |
+| Data | Direction | When |
 | --- | --- | --- |
-| Supplier, Customer | ERPNext to Tally | When a document needs them, or Sync to Tally on the form |
-| Item, Item Group, UOM | ERPNext to Tally | When a document needs them, or Sync to Tally on the form |
-| Sales Invoice, Credit Note | ERPNext to Tally | Submit and cancel |
-| Purchase Invoice, Debit Note | ERPNext to Tally | Submit and cancel |
-| Payment Entry (Pay) | ERPNext to Tally | Submit and cancel |
-| Payments and receipts made in Tally | Tally to ERPNext | Every 10 minutes, or on demand |
-| Ledgers, groups, godowns, currencies, voucher types | Tally to ERPNext | Daily discovery, or on demand, used for mapping |
-
-Each document has one direction, set in **Tally Settings**.
-
-### What it handles
-
-- **GST.** CGST, SGST and IGST on rate-wise Tally ledgers ("CGST Sales @ 9%"), with the party's GST details on the voucher. India Compliance is used when installed.
-- **Foreign currency.** Invoices and payments in USD or any currency Tally knows, posted at the document's exchange rate.
-- **Your Tally setup.** Custom voucher types, Manual or automatic numbering, the voucher number and Reference No. of your choice, godowns and batches.
-- **Masters already in Tally.** A party, item or unit is looked up in Tally first and linked when found. Whether a missing one is created is your choice: always, never, or only for masters created after your go-live date.
-- **Several companies.** One ERPNext site can serve several Tally companies, routed by ERPNext company.
-- **Checking the books.** The Tally Balance Comparison report sets each party's balance in ERPNext beside its balance in Tally, by party or bill by bill.
-
-## Why it is safe to run on live books
-
-- **Every voucher is verified.** After Tally accepts a voucher, the connector reads it back and compares ledgers, amounts and batches with what was sent. A voucher that differs is not marked Synced.
-- **Tally matches the ERPNext ledger.** Stock lines use Stock Ledger values, so the voucher ties to ERPNext's GL entries, including valuation taxes.
-- **GST mistakes are refused.** A CGST row mapped to an IGST ledger, or any other mismatch of duty, stops the push with a clear message. Fix the mapping and retry.
-- **Cancellation follows.** Cancelling in ERPNext cancels the same voucher in Tally.
-- **Outages are handled.** Failed pushes retry on a schedule. When the gateway is down, a circuit breaker holds the queue, so a batch of documents does not produce a batch of alerts.
-- **Errors say what to fix.** A refusal names the cause, for example a voucher type that numbers by hand and got no number, or a master that has to be mapped first.
-- **Everything is on record.** Each document has a Sync Log with its status, Tally identifiers, the XML exchanged and an event history.
+| Customer, Supplier, Item, Item Group, UOM | ERPNext to Tally | When a document needs them, or **Sync to Tally** on the form |
+| Sales Invoice, Credit Note, Purchase Invoice, Debit Note | ERPNext to Tally | On submit and cancel |
+| Receipts and payments made in Tally | Tally to ERPNext | Every 10 minutes, or on demand |
+| Ledgers, groups, godowns, currencies, voucher types | Tally to ERPNext | Daily, or on demand, for mapping |
 
 ## How it works
 
@@ -77,7 +49,6 @@ sequenceDiagram
     T-->>C: Accepted, with voucher ID
     C->>T: Read the same voucher back
     T-->>C: Voucher as saved in Tally
-    C->>C: Compare with what was sent
     C->>E: Mark Synced, or Failed with the reason
     end
 
@@ -89,107 +60,136 @@ sequenceDiagram
     end
 ```
 
-The connector talks to Tally's XML gateway over HTTP, on the local network or through a tunnel when ERPNext cannot reach the Tally machine directly. One ERPNext site can serve several Tally companies, with work routed by ERPNext company.
+The connector talks to TallyPrime's XML gateway over HTTP, on the office network or through a tunnel. Each document gets a **Tally Sync Log** with its status, Tally's identifiers, the XML exchanged and its history. Failed pushes retry on a schedule; while Tally is unreachable, the queue waits instead of sending an alert per document.
 
-### ERPNext on Frappe Cloud
-
-TallyPrime runs on a computer in your office, and a site on Frappe Cloud cannot reach it directly. Expose Tally's gateway through a tunnel (for example Cloudflare Tunnel or ngrok) and use the tunnel's HTTPS address as the Tally Base URL. A public address must use HTTPS and edge authentication (Basic Auth or a custom header), which Tally Settings asks for. Keep the Tally computer on and the company open while ERPNext syncs.
-
-## Screens
+## Screenshots
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<b>Connection</b><br/>Point the app at the gateway and test it from the form.<br/><br/>
-<img src=".github/screenshots/settings-connection.jpg" alt="Tally Settings connection tab"/>
+<b>Sales Invoice in ERPNext</b><br/>Synced, and paid from a receipt entered in Tally.<br/><br/>
+<img src=".github/screenshots/sales-invoice-menu.jpg" alt="Sales Invoice in ERPNext with the Tally menu open"/>
 </td>
 <td width="50%" valign="top">
-<b>Sync rules</b><br/>Choose which documents move, and in which direction.<br/><br/>
-<img src=".github/screenshots/settings-documents.jpg" alt="Tally Settings sync rules"/>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<b>Ledger mapping</b><br/>Map accounts by hand, with Auto-Match, or through CSV.<br/><br/>
-<img src=".github/screenshots/ledger-map.jpg" alt="Tally Ledger Map"/>
-</td>
-<td width="50%" valign="top">
-<b>On the document</b><br/>Open the log or push again from the Tally menu.<br/><br/>
-<img src=".github/screenshots/purchase-invoice-menu.jpg" alt="Tally menu on a Purchase Invoice"/>
+<b>The same voucher in TallyPrime</b><br/>Items, rates, CGST and SGST.<br/><br/>
+<img src=".github/screenshots/tally-sales-voucher.png" alt="Matching Sales voucher in TallyPrime"/>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<b>Sync Log</b><br/>See what reached Tally at a glance.<br/><br/>
-<img src=".github/screenshots/sync-log-list.jpg" alt="Tally Sync Log list"/>
+<b>Receipt entered in Tally</b><br/>Against the invoice's bill.<br/><br/>
+<img src=".github/screenshots/tally-receipt.png" alt="Receipt voucher in TallyPrime against the invoice's bill"/>
 </td>
 <td width="50%" valign="top">
-<b>One document, in full</b><br/>Status, Tally's identifiers, payload, XML and history.<br/><br/>
-<img src=".github/screenshots/sync-log-detail.jpg" alt="Tally Sync Log detail"/>
+<b>Balances side by side</b><br/>Each party, in ERPNext and in Tally.<br/><br/>
+<img src=".github/screenshots/balance-comparison.jpg" alt="Tally Balance Comparison report"/>
 </td>
 </tr>
 </table>
 
+<details>
+<summary>More screenshots</summary>
+<br/>
+<table>
+<tr>
+<td width="50%" valign="top">
+<b>Inter-state sale with IGST</b><br/><br/>
+<img src=".github/screenshots/tally-igst-voucher.png" alt="Sales voucher with Output IGST in TallyPrime"/>
+</td>
+<td width="50%" valign="top">
+<b>The party's GST details on the voucher</b><br/><br/>
+<img src=".github/screenshots/tally-igst-party-details.png" alt="Party Details of the voucher in TallyPrime with GSTIN and place of supply"/>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<b>Payment Entry created from the receipt</b><br/><br/>
+<img src=".github/screenshots/payment-entry-from-tally.jpg" alt="Payment Entry created from the Tally receipt"/>
+</td>
+<td width="50%" valign="top">
+<b>Connection settings</b><br/><br/>
+<img src=".github/screenshots/settings-connection.jpg" alt="Tally Settings connection tab"/>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<b>Sync rules</b><br/><br/>
+<img src=".github/screenshots/settings-documents.jpg" alt="Tally Settings sync rules"/>
+</td>
+<td width="50%" valign="top">
+<b>Ledger mapping</b><br/><br/>
+<img src=".github/screenshots/ledger-map.jpg" alt="Tally Ledger Map"/>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<b>Sync Log</b><br/><br/>
+<img src=".github/screenshots/sync-log-list.jpg" alt="Tally Sync Log list"/>
+</td>
+<td width="50%" valign="top">
+<b>One document in full</b><br/><br/>
+<img src=".github/screenshots/sync-log-detail.jpg" alt="Tally Sync Log detail"/>
+</td>
+</tr>
+</table>
+</details>
+
 ## Requirements
 
-- Frappe and ERPNext version 16
-- Python 3.14
-- TallyPrime with its XML gateway enabled (port 9000 by default), and the target company open
-- India Compliance is optional. When installed, its GST tags on tax rows are used for the GST ledger checks.
+- Frappe and ERPNext v16, Python 3.14
+- TallyPrime with its gateway on (**F1 > Settings > Connectivity**, acting as Server, port 9000 by default) and the company open
+- India Compliance, optional: when installed, its GST tags are used to check GST ledgers
 
 ## Installation
 
 ```bash
-cd $PATH_TO_YOUR_BENCH
 bench get-app https://github.com/girmantech/tally-connector-frappe --branch version-16
 bench --site your-site install-app tally_connector
 ```
 
 The scheduler and a background worker must be running.
 
+**ERPNext on Frappe Cloud** cannot reach a Tally computer in your office directly. Expose Tally's gateway through a tunnel with HTTPS and a password, and use its address as the Tally Base URL. See [Reach Tally from Frappe Cloud with ngrok](docs/ngrok-tunnel.md).
+
 ## Setup
 
-1. Open **Tally Connector > Tally Settings**, enter the Tally Base URL, and click **Test Connection**.
-2. On the **Companies** tab, click **Fetch Companies from Tally** and link each one to its ERPNext company.
-3. On the **Masters** tab, click **Discover Ledgers** to bring in Tally's ledgers and groups.
-4. Map accounts in **Tally Ledger Map** and warehouses in **Tally Godown Map**.
-5. On the **Documents** tab, add the sync rules you need, then tick **Enabled** and save.
+1. In **Tally Settings**, enter the Tally Base URL and click **Test Connection**.
+2. On **Companies**, click **Fetch Companies from Tally** and link each one to its ERPNext company.
+3. On **Masters**, click **Discover Ledgers**.
+4. Map accounts in **Tally Ledger Map** and warehouses in **Tally Godown Map**. Auto-Match and CSV import do most of it.
+5. On **Documents**, add the sync rules you need, tick **Enabled** and save.
 6. Submit a document and follow it in **Tally Sync Log**.
 
 ## Known limitations
 
-These are known and planned. In each case the connector refuses or skips with a message; it does not post a wrong voucher, except where noted.
+The connector refuses or skips with a message rather than post a wrong voucher, except where noted.
 
-- **Not synced yet:** Stock Entry, Journal Entry, Delivery Note and Purchase Receipt. A return made through a Delivery Note or Purchase Receipt is refused; a Credit or Debit Note with stock items must have Update Stock on.
-- **Payments from Tally:** a payment against a bill must match a submitted ERPNext invoice. Supplier advances and on-account payments are not imported yet; a customer receipt with no bill comes in as an unallocated advance. Party journals and vouchers with several parties are not imported yet. Bank charges deducted from a receipt are imported as a deduction.
-- **One voucher type per document.** A Sync Rule names one Tally voucher type for, say, all Purchase Invoices. A business that uses different types (for example one for imports and one for expenses) gets one of them.
-- **A party that is both customer and supplier on one Tally ledger.** Receipts from a ledger that sits under Sundry Creditors are skipped, and the balance report shows its Tally balance on the supplier row only.
-- **Bill names Tally already holds.** If the party already has a bill with the same name in Tally, Tally adds the new invoice to that bill (it turns New Ref into Agst Ref) without an error. Use invoice numbers that are unique for the party.
-- **One site per Tally company.** Voucher identity comes from the Tally company and the document name, so two sites producing the same document name overwrite each other's voucher in Tally. Resetting a naming series has the same effect.
-- **Exports with GST paid in a foreign currency.** ERPNext adds the GST to the invoice's foreign-currency total, while Tally keeps the bill at the goods value. After the customer pays, ERPNext shows the GST part as outstanding and the balance report shows the difference.
-- **Not tested:** cess. Reverse charge accounts are matched only to ledgers named for reverse charge.
-- After a cancellation, the Sync Log status stays Synced. The Last Result field records the cancellation.
+- **Not synced yet:** Stock Entry, Journal Entry, Delivery Note and Purchase Receipt. A Credit or Debit Note with stock items needs Update Stock on.
+- **Payments from Tally:** a payment against a bill must match a submitted ERPNext invoice. Supplier advances, on-account payments, party journals and multi-party vouchers are not imported yet. A customer receipt with no bill comes in as an unallocated advance.
+- **One voucher type per document type.** A sync rule names one Tally voucher type, for example for all Purchase Invoices.
+- **A party that is both customer and supplier on one Tally ledger:** receipts from a ledger under Sundry Creditors are skipped, and the balance report shows its Tally balance on the supplier row only.
+- **Bill names already in Tally:** Tally silently adds a new invoice to an existing bill of the same name. Keep invoice numbers unique per party.
+- **One site per Tally company.** Two sites, or a reset naming series, producing the same document name overwrite each other's voucher.
+- **Exports with GST in a foreign currency:** after payment, ERPNext shows the GST part as outstanding, and the balance report shows the difference.
+- **Not tested:** cess. Reverse charge accounts match only ledgers named for reverse charge.
+- After a cancellation the Sync Log status stays Synced; **Last Result** records the cancellation.
 
-## Tests
+## Development
 
 ```bash
 bench --site your-test-site set-config allow_tests true
 bench --site your-test-site run-tests --app tally_connector
 ```
 
-The suite uses a fake Tally and fixtures captured from a real TallyPrime instance.
+The tests are in [`tally_connector/tally_connector/tests`](tally_connector/tally_connector/tests). They run against a fake Tally built from responses captured from a real TallyPrime, so no Tally is needed.
 
-## Contributing
-
-This app uses `pre-commit` for formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+This app uses [pre-commit](https://pre-commit.com/#installation) for ruff, eslint and prettier:
 
 ```bash
 cd apps/tally_connector
 pre-commit install
 ```
 
-Pre-commit runs ruff, eslint, prettier and pyupgrade.
-
 ## License
 
-MIT
+[MIT](license.txt)

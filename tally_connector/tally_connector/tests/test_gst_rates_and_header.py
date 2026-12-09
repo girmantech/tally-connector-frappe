@@ -317,8 +317,29 @@ class TestHeader(IntegrationTestCase):
 			},
 		)
 
-	def test_a_party_outside_india_gets_no_header(self):
-		self.assertEqual(self.header("Globex Labs", place_of_supply="96-Other Countries"), {})
+	def test_a_party_outside_india_gets_only_its_country_as_tally_spells_it(self):
+		self.assertEqual(
+			self.header("Globex Labs", place_of_supply="96-Other Countries"),
+			{"country": "Congo,Democratic Republic Of The"},
+		)
+
+	def test_a_party_outside_india_unknown_to_tally_gets_no_header(self):
+		address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": "Abroad",
+				"address_line1": "1 Main St",
+				"city": "Kinshasa",
+				"country": "Congo, The Democratic Republic of the",
+			}
+		)
+		address.flags.ignore_mandatory = True
+		address.insert(ignore_permissions=True)
+		self.assertEqual(
+			self.header("Not In Tally", supplier_address=address.name, place_of_supply="96-Other Countries"),
+			{},
+			"ERPNext's spelling of the country is not Tally's, so none is sent",
+		)
 
 	def test_erpnext_fills_what_the_ledger_lacks(self):
 		got = self.header(

@@ -10,7 +10,10 @@ by hand gets it from the ledger, so the connector does the same: the party ledge
 (Tally Ledger mirror, filled by Discover Ledgers) comes first, in Tally's own words and state names.
 Only what the mirror lacks comes from ERPNext, with the state spelled as Tally spells it.
 
-A party outside India gets no header: a client's own export vouchers carry none.
+A party outside India gets only its country, as Tally spells it on the party ledger: a client's own export
+vouchers carry Country of Residence and nothing else of the header (no state, place of supply or GSTIN; the
+registration type is Tally's unset "Unknown"), read live 2026-12-09. Only the ledger's spelling is sent,
+since ERPNext names countries differently ("Congo, The Democratic Republic of the").
 """
 
 from __future__ import annotations
@@ -80,7 +83,8 @@ def party_gst_header(
 
 	country = (ledger.get("country_of_residence") or address.get("country") or "").strip()
 	if country and country.casefold() != INDIA:
-		return {}
+		tally_country = (ledger.get("country_of_residence") or "").strip()
+		return {"country": tally_country} if tally_country else {}
 
 	gstin = (ledger.get("gstin") or doc.get(gstin_field) or "").strip().upper()
 	registration_type = (ledger.get("gst_registration_type") or "").strip()

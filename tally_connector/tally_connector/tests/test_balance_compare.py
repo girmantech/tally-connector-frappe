@@ -415,6 +415,9 @@ class TestReport(IntegrationTestCase):
 		_c, (_cols, data, _m, _x, summary) = self.run_report(rows, only_differences=1)
 		self.assertEqual([d["tally_ledger"] for d in data], ["B"])
 		self.assertEqual({s["label"]: s["value"] for s in summary}["Total Difference"], 4.0)
+		self.assertEqual(
+			{s["label"]: s["value"] for s in summary}["Match"], 1, "the summary still counts the hidden match"
+		)
 
 	def test_filters_reach_the_comparison(self):
 		compare, _out = self.run_report(

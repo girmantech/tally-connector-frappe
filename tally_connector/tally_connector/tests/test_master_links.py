@@ -116,6 +116,51 @@ class TestMasterLinks(IntegrationTestCase):
 		self.assertIn(supplier.supplier_name, self.tally.ledgers)
 		self.assertNotIn("link", self._payload(log))
 
+	def _map(self, supplier, ledger, company=TEST_TALLY_COMPANY, status="Mapped"):
+		row = frappe.get_doc(
+			{
+				"doctype": "Tally Ledger Map",
+				"erp_doctype": "Supplier",
+				"erp_name": supplier,
+				"tally_company": company,
+				"status": status,
+				"tally_ledger_name": ledger,
+				"mapping_source": "CSV Import",
+			}
+		)
+		row.name = frappe.generate_hash(length=12)
+		row.db_insert()
+
+	def test_a_party_mapped_in_tally_ledger_map_goes_to_that_ledger(self):
+		# Payments and the balance report read Tally Ledger Map; a push must not look up another ledger.
+		supplier = self._supplier()
+		mapped = f"{supplier.supplier_name} As Tally Calls It"
+		self.tally.seed_ledger(mapped, parent="Sundry Creditors")
+		self._map(supplier.name, mapped)
+		log, result = self._push("Supplier", supplier.name)
+		self.assertTrue(result.ok, result.error)
+		self.assertEqual(self._payload(log)["link"]["tally_name"], mapped)
+		self.assertEqual(self._imports(), [], "the mapped ledger is used, none is created")
+		self.assertEqual(resolve_party_ledger_name("Supplier", supplier.name), mapped)
+
+	def test_the_partys_own_tally_name_comes_before_the_map(self):
+		supplier = self._supplier()
+		own, mapped = f"{supplier.supplier_name} Own", f"{supplier.supplier_name} Mapped"
+		for name in (own, mapped):
+			self.tally.seed_ledger(name, parent="Sundry Creditors")
+		self._map(supplier.name, mapped)
+		frappe.db.set_value("Supplier", supplier.name, "tally_ledger_name", own, update_modified=False)
+		log, _result = self._push("Supplier", supplier.name)
+		self.assertEqual(self._payload(log)["link"]["tally_name"], own)
+
+	def test_a_map_row_of_another_tally_company_or_not_mapped_is_not_used(self):
+		supplier = self._supplier()
+		self._map(supplier.name, "Elsewhere Ledger", company="Another Tally Co")
+		self._map(supplier.name, "Unsure Ledger", status="Unmapped")
+		_log, result = self._push("Supplier", supplier.name)
+		self.assertTrue(result.ok, result.error)
+		self.assertIn(supplier.supplier_name, self.tally.ledgers, "its own name, created as before")
+
 	def test_a_gstin_tally_holds_under_another_name_is_not_created_again(self):
 		if not frappe.get_meta("Supplier").has_field("gstin"):
 			self.skipTest("Supplier has no gstin field on this site")

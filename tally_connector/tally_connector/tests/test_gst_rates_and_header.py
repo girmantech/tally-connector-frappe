@@ -193,6 +193,7 @@ class TestSuggestions(IntegrationTestCase):
 				cess_account="",
 			),
 		]
+		self.gst_accounts = gst_accounts
 		real = frappe.get_all
 		patcher = patch.object(
 			mapping.frappe,
@@ -233,6 +234,27 @@ class TestSuggestions(IntegrationTestCase):
 		self.assertEqual(rows[(self.out, 9)], "CGST Sales @ 9%")
 		self.assertNotIn((self.igst, 18), rows, "two IGST purchase ledgers at 18%: left for a person")
 		self.assertEqual((stats["created"], stats["ambiguous"]), (3, 1))
+
+	def test_a_reverse_charge_account_takes_only_a_reverse_charge_ledger(self):
+		rcm = frappe.get_all("Account", filters={"is_group": 0}, pluck="name", limit=4)[3]
+		self.gst_accounts.append(
+			frappe._dict(
+				account_type="Purchase Reverse Charge",
+				cgst_account=rcm,
+				sgst_account="",
+				igst_account=self.igst,
+				cess_account="",
+			)
+		)
+		mirror("CGST Purchase RCM @ 9%", head="CGST", rate=9)
+		suggest_rate_maps(CO)
+		rows = self.rows()
+		self.assertEqual(rows[(rcm, 9)], "CGST Purchase RCM @ 9%")
+		self.assertEqual(
+			rows[(self.inp, 9)], "CGST Purchase @ 9%", "the RCM ledger does not make input ambiguous"
+		)
+		self.assertNotIn((rcm, 2.5), rows, "no RCM ledger at 2.5%: not the regular one")
+		self.assertNotIn((self.igst, 18), [key for key in rows if key[0] == self.igst])
 
 	def test_a_row_already_there_is_kept(self):
 		frappe.get_doc(
@@ -295,8 +317,29 @@ class TestHeader(IntegrationTestCase):
 			},
 		)
 
-	def test_a_party_outside_india_gets_no_header(self):
-		self.assertEqual(self.header("Globex Labs", place_of_supply="96-Other Countries"), {})
+	def test_a_party_outside_india_gets_only_its_country_as_tally_spells_it(self):
+		self.assertEqual(
+			self.header("Globex Labs", place_of_supply="96-Other Countries"),
+			{"country": "Congo,Democratic Republic Of The"},
+		)
+
+	def test_a_party_outside_india_unknown_to_tally_gets_no_header(self):
+		address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": "Abroad",
+				"address_line1": "1 Main St",
+				"city": "Kinshasa",
+				"country": "Congo, The Democratic Republic of the",
+			}
+		)
+		address.flags.ignore_mandatory = True
+		address.insert(ignore_permissions=True)
+		self.assertEqual(
+			self.header("Not In Tally", supplier_address=address.name, place_of_supply="96-Other Countries"),
+			{},
+			"ERPNext's spelling of the country is not Tally's, so none is sent",
+		)
 
 	def test_erpnext_fills_what_the_ledger_lacks(self):
 		got = self.header(

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 
 import frappe
@@ -940,6 +941,8 @@ def process_sync_log(log_name: str, force: bool = False) -> TallyResponse:
 
 		kind = classify_failure(result)
 		error = result.error or _("Tally rejected the voucher")
+		if is_voucher and operation != "cancel":
+			error = _with_numbering_hint(error, log.request_xml, company)
 
 		# The gateway was unreachable, which says nothing about whether this document is
 		# postable. Hold the row without spending an attempt, and let the circuit breaker
@@ -982,6 +985,48 @@ def _voucher_date(log) -> str:
 		if meta.has_field("posting_date"):
 			value = frappe.db.get_value(log.reference_doctype, log.reference_name, "posting_date")
 	return str(value or "")
+
+
+def _with_numbering_hint(error: str, request_xml: str, company: str) -> str:
+	"""
+	Tally answers only EXCEPTIONS (no reason) when a voucher type that numbers by hand gets no number,
+	seen live on a client's Tally. The bare count says nothing, so it gets the likely cause, from the
+	voucher types Discover Ledgers read. Any other answer, or a voucher sent with a number, is left as it is.
+	"""
+	if not re.fullmatch(r"EXCEPTIONS=\d+", (error or "").strip()):
+		return error
+	xml = request_xml or ""
+	if re.search(r"<VOUCHERNUMBER>[^<]*\S[^<]*</VOUCHERNUMBER>", xml):
+		return error
+	match = re.search(r"<VOUCHERTYPENAME>([^<]*)</VOUCHERTYPENAME>", xml)
+	voucher_type = html.unescape(match.group(1)).strip() if match else ""
+	if not voucher_type:
+		return error
+	method = ""
+	if company and frappe.db.exists("DocType", "Tally Voucher Type"):
+		method = (
+			frappe.db.get_value(
+				"Tally Voucher Type",
+				{"tally_company": company, "voucher_type_name": voucher_type, "is_present": 1},
+				"numbering_method",
+			)
+			or ""
+		)
+	method = method.strip().casefold()
+	if method == "manual":
+		hint = _(
+			"Voucher type {0} numbers vouchers by hand (Manual) in Tally, and no voucher number was sent. "
+			"In Tally Settings, Sync Rules, choose a Voucher Number for this document, then Retry."
+		).format(voucher_type)
+	elif not method:
+		hint = _(
+			"Tally gave no reason. A common cause is voucher type {0} numbering vouchers by hand (Manual) "
+			"in Tally while no voucher number was sent: choose a Voucher Number in Tally Settings, Sync Rules, "
+			"then Retry."
+		).format(voucher_type)
+	else:
+		return error
+	return f"{error}: {hint}"
 
 
 def _remote_id_of(log) -> str:

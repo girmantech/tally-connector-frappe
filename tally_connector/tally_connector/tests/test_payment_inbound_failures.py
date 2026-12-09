@@ -71,6 +71,8 @@ class IntegrationTestInboundFailures(IntegrationTestCase):
 		self.assertEqual((log.status, log.attempts), ("Failed", 1))
 		self.assertIn("Advance", log.error_message)
 		self.assertEqual(self.notify.call_count, 1)
+		self.assertTrue(self.voucher.masterid, "the fixture voucher has a MASTERID")
+		self.assertEqual(log.tally_masterid, self.voucher.masterid, "shown on the log, as on a pushed one")
 
 	def test_same_failure_again_writes_nothing(self):
 		process_payment_voucher(self.voucher, self.settings)

@@ -1199,6 +1199,8 @@ def _write_inbound_log(
 	log.status = status
 	log.tally_guid = voucher.guid
 	log.tally_alter_id = voucher.alter_id or ""
+	# Shown with the log, as on a pushed voucher's; the payload keeps it too, and that copy is what is read.
+	log.tally_masterid = (voucher.masterid or "").strip()
 	# A Receipt's log says so; a Payment's payload stays as it always was.
 	log.payload = frappe.as_json({**asdict(voucher), **({} if side == PAY else {"side": side})}, indent=2)
 	log.error_message = (error or "")[:1000]

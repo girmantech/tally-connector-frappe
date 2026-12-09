@@ -281,6 +281,10 @@ GST_ACCOUNT_SIDE = {
 	"Sales Reverse Charge": "sales",
 	"Output Refund": "sales",
 }
+# Reverse charge accounts take only a ledger named for reverse charge, and the others never take one: an RCM
+# account matched to the regular "CGST Purchase @ 9%" would post its tax as ordinary input credit.
+REVERSE_CHARGE_ACCOUNT_TYPES = {"Purchase Reverse Charge", "Sales Reverse Charge"}
+REVERSE_CHARGE_NAME = re.compile(r"\brcm\b|reverse", re.IGNORECASE)
 GST_ACCOUNT_HEADS = {
 	"cgst_account": "CGST",
 	"sgst_account": "SGST/UTGST",
@@ -294,7 +298,8 @@ def suggest_rate_maps(tally_company: str, erp_company: str = "") -> dict:
 	Auto-Match for rate-wise GST ledgers. For each GST account of GST Settings and each rate a Tally GST
 	ledger carries (Percentage of Calculation), the one ledger with the same duty head, that rate and
 	"Purchase" or "Sales" in its name, as the account's side. Two such ledgers: left for a person.
-	Existing rows, typed by hand or not, are kept.
+	A reverse charge account takes only a ledger with "RCM" or "Reverse" in its name; no such ledger: left
+	for a person. Existing rows, typed by hand or not, are kept.
 	"""
 	stats = {"created": 0, "ambiguous": 0, "kept": 0}
 	if not frappe.db.exists("DocType", "GST Account"):
@@ -311,13 +316,19 @@ def suggest_rate_maps(tally_company: str, erp_company: str = "") -> dict:
 		side = GST_ACCOUNT_SIDE.get(row.account_type)
 		if not side:
 			continue
+		reverse_charge = row.account_type in REVERSE_CHARGE_ACCOUNT_TYPES
 		for field, head in GST_ACCOUNT_HEADS.items():
 			account = row.get(field)
 			if not account:
 				continue
 			by_rate: dict[float, list[str]] = {}
 			for ledger in ledgers:
-				if (ledger.gst_duty_head or "") == head and side in (ledger.ledger_name or "").casefold():
+				name = ledger.ledger_name or ""
+				if (
+					(ledger.gst_duty_head or "") == head
+					and side in name.casefold()
+					and bool(REVERSE_CHARGE_NAME.search(name)) == reverse_charge
+				):
 					by_rate.setdefault(flt(ledger.tax_rate, RATE_PRECISION), []).append(ledger.ledger_name)
 			for rate, names in by_rate.items():
 				key = make_unique_key(tally_company, account, f"{rate:g}")

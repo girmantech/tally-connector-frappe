@@ -188,8 +188,11 @@ def resolve_party_ledger_name(doctype: str, name: str) -> str:
 	ERPNext fields, never looked up in Tally. This is what makes master resolution
 	idempotent and independent of Tally reachability."""
 	doc = frappe.get_doc(doctype, name)
+	settings = get_settings()
 	# A party linked to a ledger Tally already held goes by Tally's own name.
-	return linked_name(doctype, name) or _intended_ledger_name(doc)
+	return linked_name(doctype, name) or _intended_ledger_name(
+		doc, (settings.tally_company or "") if settings else ""
+	)
 
 
 def _parent_group(doctype: str, settings) -> str:
@@ -200,14 +203,34 @@ def _parent_group(doctype: str, settings) -> str:
 	raise MappingError(_("Unsupported party DocType: {0}").format(doctype))
 
 
-def _intended_ledger_name(doc) -> str:
+def _intended_ledger_name(doc, tally_company: str = "") -> str:
+	"""The party's Tally Ledger Name, else the ledger Tally Ledger Map pairs it with in this Tally company, else its own name."""
 	if doc.doctype == "Supplier":
 		display = (doc.get("supplier_name") or doc.name or "").strip()
 	elif doc.doctype == "Customer":
 		display = (doc.get("customer_name") or doc.name or "").strip()
 	else:
 		raise MappingError(_("Unsupported party DocType: {0}").format(doc.doctype))
-	return (doc.get("tally_ledger_name") or "").strip() or display
+	return (doc.get("tally_ledger_name") or "").strip() or _mapped_ledger_name(doc, tally_company) or display
+
+
+def _mapped_ledger_name(doc, tally_company: str) -> str:
+	"""A Mapped Tally Ledger Map row, as Auto-Match or a CSV import made it: payments and the balance report read the same row."""
+	if not tally_company:
+		return ""
+	return (
+		frappe.db.get_value(
+			"Tally Ledger Map",
+			{
+				"tally_company": tally_company,
+				"erp_doctype": doc.doctype,
+				"erp_name": doc.name,
+				"status": "Mapped",
+			},
+			"tally_ledger_name",
+		)
+		or ""
+	).strip()
 
 
 def _stored_payload(log) -> dict:
@@ -235,7 +258,7 @@ def build_party_payload(doc, settings, *, existing_log=None) -> dict | None:
 	doctype = doc.doctype
 	parent = _parent_group(doctype, settings)
 
-	ledger_name = _intended_ledger_name(doc)
+	ledger_name = _intended_ledger_name(doc, tally_company)
 	if not ledger_name:
 		raise MappingError(_("Ledger name is required to sync {0} to Tally.").format(doctype))
 
